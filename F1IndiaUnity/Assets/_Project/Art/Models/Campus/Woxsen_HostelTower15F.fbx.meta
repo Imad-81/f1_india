@@ -17,6 +17,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_PrecastFacade
+    second: {fileID: 2100000, guid: f20dff35b11e84cd29d986b6fdaf79e9, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_RawConcrete
     second: {fileID: 2100000, guid: 2ec463b112d214856abe33ac90a93b51, type: 2}
   - first:

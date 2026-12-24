@@ -251,6 +251,7 @@ namespace F1India.Rendering
                     hideFlags = HideFlags.HideAndDontSave
                 };
                 _reflCam = go.AddComponent<Camera>();
+                _reflCam.cameraType = CameraType.Reflection;
                 _reflCam.enabled = false;
                 _reflCam.allowHDR = true;
                 _reflCam.allowMSAA = false;

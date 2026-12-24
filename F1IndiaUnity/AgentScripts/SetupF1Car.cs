@@ -284,7 +284,13 @@ public static class SetupF1Car
         Ensure("Mat_BrakeDisc",     Color.white, 0.68f, 0.86f, null, realDir, "Tex_F1_BrakeDisc",    "MetallicGloss", 0.70f, 0.85f, 1.0f, TextureWrapMode.Clamp,  clearCoat: false);
         Ensure("Mat_AlloyRim",      new Color(0.76f, 0.79f, 0.82f), 0.82f, 0.88f, null, texDir, "Tex_BrushedMetal", "Roughness", 0.35f, 0.75f, 1.6f, TextureWrapMode.Repeat, clearCoat: false);
         Ensure("Mat_SteelCharcoal", new Color(0.20f, 0.22f, 0.25f), 0.56f, 0.78f, null, texDir, "Tex_BrushedMetal", "Roughness", 0.35f, 0.75f, 1.6f, TextureWrapMode.Repeat, clearCoat: false);
-        Ensure("Mat_GlazingTeal",   new Color(0.16f, 0.38f, 0.48f), 0.96f, 0.88f, null, null, null, "Roughness", 0f, 0f, 1f, TextureWrapMode.Repeat, clearCoat: true);
+        // Preserve architectural curtain-wall glazing texture on Mat_GlazingTeal if already built by BuildWoxsenCampus
+        string glazingPath = $"{MatDir}/Mat_GlazingTeal.mat";
+        Material existingGlazing = AssetDatabase.LoadAssetAtPath<Material>(glazingPath);
+        if (existingGlazing != null && existingGlazing.GetTexture("_BaseMap") != null)
+            dict["Mat_GlazingTeal"] = existingGlazing;
+        else
+            Ensure("Mat_GlazingTeal",   new Color(0.16f, 0.38f, 0.48f), 0.96f, 0.88f, null, null, null, "Roughness", 0f, 0f, 1f, TextureWrapMode.Repeat, clearCoat: true);
         Ensure("Mat_BrakeGlow",     WoxsenPalette.BrakeGlow, 0.60f, 0f, WoxsenPalette.BrakeGlow);
 
         // Apply crisp aerodynamic Fresnel rim lighting across WoxsenF1Car livery, carbon, rims & visor

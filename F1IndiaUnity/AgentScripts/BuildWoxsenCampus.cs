@@ -549,12 +549,14 @@ public static class BuildWoxsenCampus
                         + 0.20f * PeriodicFbm(u, v, 4, 2, 127),
                 0.80f, 1.00f, 3.2f, 0.56f, 0.92f, 0.0f, 0.42f, true);
 
-        var tConcrete = BuildSeamlessPbrSet("Tex_Concrete", 512,
-            (u, v) => 0.50f * PeriodicFbm(u, v, 6, 4, 211)
-                    + 0.25f * PeriodicFbm(u, v, 20, 3, 223)
-                    + 0.15f * (1f - PeriodicWorley(u, v, 28, 239))
-                    + 0.10f * Mathf.Abs(Mathf.Sin(v * Mathf.PI * 8f)),
-            0.85f, 1.00f, 2.4f, 0.68f, 0.94f, 0.0f, 0.48f, true);
+        var tConcrete = File.Exists(Path.Combine(Directory.GetCurrentDirectory(), $"{TexDir}/Tex_Concrete_Albedo.png"))
+            ? LoadExistingPbrSet(TexDir, "Tex_Concrete", "Roughness", 512)
+            : BuildSeamlessPbrSet("Tex_Concrete", 512,
+                (u, v) => 0.50f * PeriodicFbm(u, v, 6, 4, 211)
+                        + 0.25f * PeriodicFbm(u, v, 20, 3, 223)
+                        + 0.15f * (1f - PeriodicWorley(u, v, 28, 239))
+                        + 0.10f * Mathf.Abs(Mathf.Sin(v * Mathf.PI * 8f)),
+                0.85f, 1.00f, 2.4f, 0.68f, 0.94f, 0.0f, 0.48f, true);
 
         var tGround = BuildSeamlessPbrSet("Tex_DeccanGround", 512,
             (u, v) => 0.52f * PeriodicFbm(u, v, 8, 5, 307)
@@ -593,12 +595,24 @@ public static class BuildWoxsenCampus
             ? LoadExistingPbrSet(realTexDir, "Tex_PalmBark", "MetallicGloss", 512)
             : tBark;
 
-        // Vehicle & architectural metal PBR sets (also loaded by SetupF1Car.cs!)
-        var tMetal = BuildSeamlessPbrSet("Tex_BrushedMetal", 256,
-            (u, v) => 0.60f * PeriodicValueNoiseAniso(u, v, 6, 64, 811)
-                    + 0.25f * PeriodicValueNoiseAniso(u, v, 10, 96, 827)
-                    + 0.15f * PeriodicFbm(u, v, 8, 2, 839),
-            0.86f, 1.00f, 1.6f, 0.24f, 0.52f, 0.78f, 0.68f, true);
+        // Vehicle & architectural metal PBR sets (uses downloaded Poly Haven metal_plate_02!)
+        var tMetal = File.Exists(Path.Combine(Directory.GetCurrentDirectory(), $"{TexDir}/Tex_BrushedMetal_Albedo.png"))
+            ? LoadExistingPbrSet(TexDir, "Tex_BrushedMetal", "Roughness", 512)
+            : BuildSeamlessPbrSet("Tex_BrushedMetal", 256,
+                (u, v) => 0.60f * PeriodicValueNoiseAniso(u, v, 6, 64, 811)
+                        + 0.25f * PeriodicValueNoiseAniso(u, v, 10, 96, 827)
+                        + 0.15f * PeriodicFbm(u, v, 8, 2, 839),
+                0.86f, 1.00f, 1.6f, 0.24f, 0.52f, 0.78f, 0.68f, true);
+
+        // New realistic Poly Haven architectural & Hyderabad skyscraper PBR texture sets
+        var tWarmPlaster   = LoadExistingPbrSet(realTexDir, "Tex_WarmPlaster",        "MetallicGloss", 512);
+        var tPrecastFacade = LoadExistingPbrSet(realTexDir, "Tex_PrecastFacade",      "MetallicGloss", 512);
+        var tGranite       = LoadExistingPbrSet(realTexDir, "Tex_Granite",            "MetallicGloss", 512);
+        var tGlassCampus   = LoadExistingPbrSet(realTexDir, "Tex_GlassCurtainWall",   "MetallicGloss", 1024);
+        var tSolarPanel    = LoadExistingPbrSet(realTexDir, "Tex_SolarPanel",         "MetallicGloss", 512);
+        var tHydBlue       = LoadExistingPbrSet(realTexDir, "Tex_HydGlassBlue",       "MetallicGloss", 1024);
+        var tHydGold       = LoadExistingPbrSet(realTexDir, "Tex_HydGlassGold",       "MetallicGloss", 1024);
+        var tHydRes        = LoadExistingPbrSet(realTexDir, "Tex_HydResidentialFacade","MetallicGloss", 1024);
 
         BuildSeamlessPbrSet("Tex_CarbonWeave", 256,
             (u, v) => {
@@ -683,16 +697,21 @@ public static class BuildWoxsenCampus
             dict[name] = m;
         }
 
-        Make("Mat_RawConcrete",       WoxsenPalette.RawConcrete,       0.15f, 0f,    null, tConcrete, 0.55f, 0.80f, 1.0f);
-        Make("Mat_DarkConcrete",      WoxsenPalette.DarkConcrete,      0.15f, 0f,    null, tConcrete, 0.58f, 0.84f, 1.0f);
-        Make("Mat_WarmPlaster",       WoxsenPalette.WarmPlaster,       0.18f, 0f,    null, tConcrete, 0.45f, 0.72f, 1.0f);
-        Make("Mat_SteelCharcoal",     WoxsenPalette.SteelCharcoal,     0.48f, 0.72f, null, tMetal,    0.35f, 0.75f, 1.5f);
-        Make("Mat_BrushedMetal",      WoxsenPalette.BrushedMetal,      0.60f, 0.62f, null, tMetal,    0.35f, 0.75f, 1.5f);
-        Make("Mat_GlazingTeal",       WoxsenPalette.GlazingTeal,       0.84f, 0.25f);
+        Make("Mat_RawConcrete",       new Color(0.84f, 0.82f, 0.78f),    0.20f, 0f,    null, tConcrete,      0.65f, 0.82f, 1.0f);
+        Make("Mat_DarkConcrete",      new Color(0.46f, 0.45f, 0.43f),    0.20f, 0f,    null, tConcrete,      0.68f, 0.86f, 1.0f);
+        Make("Mat_WarmPlaster",       new Color(0.95f, 0.92f, 0.86f),    0.18f, 0f,    null, tWarmPlaster,   0.52f, 0.78f, 1.0f);
+        Make("Mat_PrecastFacade",     new Color(0.76f, 0.74f, 0.70f),    0.24f, 0f,    null, tPrecastFacade, 0.75f, 0.84f, 1.0f);
+        Make("Mat_SteelCharcoal",     new Color(0.28f, 0.31f, 0.35f),    0.50f, 0.76f, null, tMetal,         0.45f, 0.80f, 1.5f);
+        Make("Mat_BrushedMetal",      new Color(0.78f, 0.81f, 0.84f),    0.62f, 0.78f, null, tMetal,         0.40f, 0.78f, 1.5f);
+        Make("Mat_GlazingTeal",       Color.white,                       0.92f, 0.35f, null, tGlassCampus,   0.65f, 0.80f, 0.9f);
         Make("Mat_WoxsenCoral",       WoxsenPalette.WoxsenCoral,       0.35f);
         Make("Mat_WaterTurquoise",    WoxsenPalette.WaterTurquoise,    0.88f, 0.08f);
         Make("Mat_TrackTerracotta",   WoxsenPalette.TrackTerracotta,   0.18f, 0f,    null, tTrack,    0.45f, 0.72f, 1.8f);
-        Make("Mat_SolarDark",         WoxsenPalette.SolarDark,         0.80f, 0.55f);
+        Make("Mat_SolarDark",         Color.white,                       0.85f, 0.50f, null, tSolarPanel,    0.55f, 0.82f, 1.8f);
+        // Reusable Hyderabad Skyscraper Facade Materials
+        Make("Mat_HydGlassBlue",         Color.white, 0.94f, 0.45f, null, tHydBlue, 0.72f, 0.82f, 1.0f);
+        Make("Mat_HydGlassGold",         Color.white, 0.94f, 0.48f, null, tHydGold, 0.72f, 0.82f, 1.0f);
+        Make("Mat_HydResidentialFacade", Color.white, 0.65f, 0.12f, null, tHydRes,  0.75f, 0.84f, 1.0f);
         Make("Mat_FoliageDark",       WoxsenPalette.FoliageDark,       0.12f, 0f,    null, tFoliage,  0.60f, 0.85f, 1.5f);
         Make("Mat_FoliageMid",        WoxsenPalette.FoliageMid,        0.14f, 0f,    null, tFoliage,  0.58f, 0.85f, 1.5f);
         Make("Mat_HedgeLush",         WoxsenPalette.HedgeLush,         0.10f, 0f,    null, tFoliage,  0.62f, 0.88f, 1.6f);
@@ -707,7 +726,7 @@ public static class BuildWoxsenCampus
         Make("Mat_AsphaltMedianCurb", WoxsenPalette.AsphaltMedianCurb, 0.16f, 0f,    null, tConcrete, 0.50f, 0.78f, 1.4f);
         Make("Mat_DeccanEarth",       WoxsenPalette.DeccanEarth,       0.08f, 0f,    null, tGround,   0.65f, 0.85f, 0.9f);
         Make("Mat_OffroadDirt",       WoxsenPalette.OffroadDirt,       0.08f, 0f,    null, tGround,   0.65f, 0.85f, 0.9f);
-        Make("Mat_GraniteRock",       WoxsenPalette.GraniteRock,       0.14f, 0f,    null, tGround,   0.72f, 0.88f, 1.1f);
+        Make("Mat_GraniteRock",       Color.white,                       0.18f, 0f,    null, tGranite,  0.85f, 0.88f, 1.0f);
         Make("Mat_EmissiveWarm",      WoxsenPalette.EmissiveWarm,      0.65f, 0f, WoxsenPalette.EmissiveWarm);
         Make("Mat_SignGreen",         WoxsenPalette.SignGreen,         0.35f);
         Make("Mat_GoalWhite",         WoxsenPalette.GoalWhite,         0.38f);
@@ -1718,6 +1737,120 @@ public static class BuildWoxsenCampus
         PlaceFbx("Highway_Gantry", "Gantry_MidHighway", gMid, gMidYaw, highway, false, 1.18f);
 
         PlaceFbx("Hyderabad_Gateway", "Hyderabad_City_Gateway", gwPos, gwYaw, highway, true, 1.08f);
+
+        // Build reusable tall Hyderabad skyscraper prefabs & populate eastern NH-65 skyline!
+        var hydPrefabs = BuildAndRemapHyderabadPrefabs();
+        if (hydPrefabs.Count > 0)
+        {
+            Transform skyRoot = new GameObject("Hyderabad_Skyline_Cluster").transform;
+            skyRoot.SetParent(highway, false);
+            Vector2 fwd = (Nh65Points[Nh65Points.Length - 1] - Nh65Points[Nh65Points.Length - 2]).normalized;
+            Vector2 right = new Vector2(fwd.y, -fwd.x);
+            var placements = new (string name, float fwdOff, float rightOff, float yaw, float sc)[]
+            {
+                ("Hyd_Tower_CyberGateway",   135f,  -72f,  15f, 1.05f),
+                ("Hyd_Tower_CyberGlass",     165f,   74f, -20f, 1.05f),
+                ("Hyd_Tower_MidRiseOffice",  110f,   96f,  12f, 1.00f),
+                ("Hyd_Tower_FinancialTwin",  245f,  -88f, -12f, 1.10f),
+                ("Hyd_Tower_IconicSpire",    310f,   64f,  18f, 1.15f),
+                ("Hyd_Tower_LuxuryHighRise", 230f,  122f, -35f, 1.08f),
+                ("Hyd_Tower_CyberGlass",     355f, -110f,  42f, 1.12f),
+                ("Hyd_Tower_LuxuryHighRise", 385f,  135f,   8f, 1.02f),
+                ("Hyd_Tower_MidRiseOffice",  195f, -138f,  25f, 1.08f),
+                ("Hyd_Tower_FinancialTwin",  430f,   20f,  30f, 1.05f),
+            };
+            for (int i = 0; i < placements.Length; i++)
+            {
+                var p = placements[i];
+                if (!hydPrefabs.TryGetValue(p.name, out GameObject pf)) continue;
+                Vector2 xz = gwPos + fwd * p.fwdOff + right * p.rightOff;
+                float y = GetTerrainHeight(xz.x, xz.y) - 0.5f;
+                var inst = (GameObject)PrefabUtility.InstantiatePrefab(pf, skyRoot);
+                inst.name = $"{p.name}_{i + 1}";
+                inst.transform.position = new Vector3(xz.x, y, xz.y);
+                inst.transform.rotation = Quaternion.Euler(0f, gwYaw + p.yaw, 0f);
+                inst.transform.localScale = Vector3.one * p.sc;
+                inst.isStatic = true;
+            }
+        }
+    }
+
+    private static Dictionary<string, GameObject> BuildAndRemapHyderabadPrefabs()
+    {
+        const string hydModelsDir = "Assets/_Project/Art/Models/Hyderabad";
+        const string hydPrefabDir = "Assets/_Project/Prefabs/Hyderabad";
+        var result = new Dictionary<string, GameObject>();
+        if (!Directory.Exists(Path.Combine(Directory.GetCurrentDirectory(), hydModelsDir))) return result;
+        if (!AssetDatabase.IsValidFolder(hydPrefabDir))
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/_Project/Prefabs"))
+                AssetDatabase.CreateFolder("Assets/_Project", "Prefabs");
+            AssetDatabase.CreateFolder("Assets/_Project/Prefabs", "Hyderabad");
+        }
+
+        string[] guids = AssetDatabase.FindAssets("t:Model", new[] { hydModelsDir });
+        foreach (string guid in guids)
+        {
+            string fbxPath = AssetDatabase.GUIDToAssetPath(guid);
+            if (!fbxPath.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)) continue;
+            var imp = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+            if (imp != null)
+            {
+                imp.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
+                imp.materialLocation = ModelImporterMaterialLocation.InPrefab;
+                bool changed = false;
+                foreach (var obj in AssetDatabase.LoadAllAssetsAtPath(fbxPath))
+                {
+                    if (obj is Material sub && _mats.TryGetValue(sub.name, out Material pm))
+                    {
+                        imp.AddRemap(new AssetImporter.SourceAssetIdentifier(sub), pm);
+                        changed = true;
+                    }
+                }
+                if (changed) imp.SaveAndReimport();
+            }
+
+            var modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            if (modelAsset == null) continue;
+            string name = Path.GetFileNameWithoutExtension(fbxPath);
+            var root = (GameObject)PrefabUtility.InstantiatePrefab(modelAsset);
+            root.name = name;
+            root.isStatic = true;
+
+            // Enforce remapped materials + fit clean BoxCollider for future city collisions
+            var bounds = new Bounds(Vector3.zero, Vector3.zero);
+            bool hasBounds = false;
+            foreach (var mr in root.GetComponentsInChildren<MeshRenderer>())
+            {
+                var mats = mr.sharedMaterials;
+                bool dirty = false;
+                for (int mi = 0; mi < mats.Length; mi++)
+                {
+                    if (mats[mi] != null && _mats.TryGetValue(mats[mi].name, out Material pm) && mats[mi] != pm)
+                    {
+                        mats[mi] = pm;
+                        dirty = true;
+                    }
+                }
+                if (dirty) mr.sharedMaterials = mats;
+                if (!hasBounds) { bounds = mr.bounds; hasBounds = true; }
+                else bounds.Encapsulate(mr.bounds);
+            }
+            if (hasBounds)
+            {
+                var bc = root.GetComponent<BoxCollider>();
+                if (bc == null) bc = root.AddComponent<BoxCollider>();
+                bc.center = root.transform.InverseTransformPoint(bounds.center);
+                bc.size = bounds.size;
+            }
+
+            string prefabPath = $"{hydPrefabDir}/{name}.prefab";
+            var saved = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+            UnityEngine.Object.DestroyImmediate(root);
+            result[name] = saved;
+        }
+        AssetDatabase.SaveAssets();
+        return result;
     }
 
     // -----------------------------------------------------------------------
@@ -2379,6 +2512,9 @@ public static class BuildWoxsenCampus
             }
             var so = new SerializedObject(urp);
             var pHdr = so.FindProperty("m_SupportsHDR"); if (pHdr != null) pHdr.boolValue = true;
+            var pDepth = so.FindProperty("m_RequireDepthTexture"); if (pDepth != null) pDepth.boolValue = true;
+            var pCgMode = so.FindProperty("m_ColorGradingMode"); if (pCgMode != null) pCgMode.intValue = (int)ColorGradingMode.HighDynamicRange;
+            var pCgLut = so.FindProperty("m_ColorGradingLutSize"); if (pCgLut != null) pCgLut.intValue = 32;
             var pRes = so.FindProperty("m_MainLightShadowmapResolution"); if (pRes != null) pRes.intValue = shadowRes;
             var pSoft = so.FindProperty("m_SoftShadowsSupported"); if (pSoft != null) pSoft.boolValue = true;
             var pQual = so.FindProperty("m_SoftShadowQuality");
@@ -2415,6 +2551,111 @@ public static class BuildWoxsenCampus
         ConfigureRendererSsao("Assets/Settings/Mobile_Renderer.asset",
             radius: 1.65f, intensity: 0.75f, directStrength: 0.30f, falloff: 250f,
             downsample: true, samplesEnumIndex: 2, blurEnumIndex: 1);
+
+        // Configure native URP 17 FullScreenPassRendererFeature for raymarched volumetric fog
+        Material volFogPc = CreateOrUpdateVolumetricFogMaterial(
+            $"{MatDir}/Mat_VolumetricFog_PC.mat", stepCount: 16f, maxDist: 400f);
+        Material volFogMobile = CreateOrUpdateVolumetricFogMaterial(
+            $"{MatDir}/Mat_VolumetricFog_Mobile.mat", stepCount: 12f, maxDist: 260f);
+        if (volFogPc != null)
+            ConfigureRendererVolumetricFog("Assets/Settings/PC_Renderer.asset", volFogPc);
+        if (volFogMobile != null)
+            ConfigureRendererVolumetricFog("Assets/Settings/Mobile_Renderer.asset", volFogMobile);
+    }
+
+    private static Material CreateOrUpdateVolumetricFogMaterial(string assetPath, float stepCount, float maxDist)
+    {
+        Shader shader = Shader.Find("Woxsen/VolumetricFog");
+        if (shader == null)
+        {
+            Debug.LogError("[BuildWoxsenCampus] Missing shader: Woxsen/VolumetricFog");
+            return null;
+        }
+        Material mat = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
+        if (mat == null)
+        {
+            mat = new Material(shader);
+            AssetDatabase.CreateAsset(mat, assetPath);
+        }
+        else if (mat.shader != shader)
+        {
+            mat.shader = shader;
+        }
+
+        mat.SetColor("_FogAmbientColor", WoxsenPalette.VolFogAmbient);
+        mat.SetColor("_FogScatterColor", WoxsenPalette.VolFogScatter);
+        mat.SetFloat("_FogDensity", 0.0014f);
+        mat.SetFloat("_HeightFalloff", 0.036f);
+        mat.SetFloat("_BaseHeight", -6.0f);
+        mat.SetFloat("_MaxDistance", maxDist);
+        mat.SetFloat("_FarHazeDensity", 0.00052f);
+        mat.SetFloat("_MaxFogOpacity", 0.62f);
+        mat.SetFloat("_Anisotropy", 0.72f);
+        mat.SetFloat("_ScatterIntensity", 0.58f);
+        mat.SetFloat("_AmbientIntensity", 0.62f);
+        mat.SetFloat("_NoiseScale", 0.014f);
+        mat.SetFloat("_NoiseStrength", 0.50f);
+        mat.SetFloat("_StepCount", stepCount);
+        mat.SetFloat("_SkyScatterScale", 0.42f);
+
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
+    private static void ConfigureRendererVolumetricFog(string rendererAssetPath, Material fogMat)
+    {
+        var rd = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererAssetPath);
+        if (rd == null)
+        {
+            Debug.LogWarning($"[BuildWoxsenCampus] Missing renderer asset: {rendererAssetPath}");
+            return;
+        }
+
+        FullScreenPassRendererFeature feat = null;
+        foreach (var f in rd.rendererFeatures)
+        {
+            if (f is FullScreenPassRendererFeature existing && existing.name == "WoxsenVolumetricFog")
+            {
+                feat = existing;
+                break;
+            }
+        }
+
+        if (feat == null)
+        {
+            feat = ScriptableObject.CreateInstance<FullScreenPassRendererFeature>();
+            feat.name = "WoxsenVolumetricFog";
+            AssetDatabase.AddObjectToAsset(feat, rd);
+            var rdSo = new SerializedObject(rd);
+            var list = rdSo.FindProperty("m_RendererFeatures");
+            var map = rdSo.FindProperty("m_RendererFeatureMap");
+            if (list != null)
+            {
+                int idx = list.arraySize;
+                list.InsertArrayElementAtIndex(idx);
+                list.GetArrayElementAtIndex(idx).objectReferenceValue = feat;
+            }
+            if (map != null)
+            {
+                int idx = map.arraySize;
+                map.InsertArrayElementAtIndex(idx);
+                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feat, out string _, out long localId);
+                map.GetArrayElementAtIndex(idx).longValue = localId;
+            }
+            rdSo.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        feat.SetActive(true);
+        feat.injectionPoint = FullScreenPassRendererFeature.InjectionPoint.BeforeRenderingPostProcessing;
+        feat.fetchColorBuffer = true;
+        feat.requirements = ScriptableRenderPassInput.Depth;
+        feat.passMaterial = fogMat;
+        feat.passIndex = 0;
+        feat.bindDepthStencilAttachment = false;
+
+        EditorUtility.SetDirty(feat);
+        rd.SetDirty();
+        EditorUtility.SetDirty(rd);
     }
 
     private static void ConfigureRendererSsao(
@@ -2493,7 +2734,7 @@ public static class BuildWoxsenCampus
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
         RenderSettings.fogColor = WoxsenPalette.FogTint;
-        RenderSettings.fogDensity = 0.00020f;
+        RenderSettings.fogDensity = 0.00005f;
 
         var lightGO = new GameObject("Sun_KeyLight");
         lightGO.transform.SetParent(envParent, false);
@@ -2501,7 +2742,7 @@ public static class BuildWoxsenCampus
         var sun = lightGO.AddComponent<Light>();
         sun.type = LightType.Directional;
         sun.color = WoxsenPalette.SunKey;
-        sun.intensity = 1.28f;
+        sun.intensity = 1.45f;
         sun.shadows = LightShadows.Soft;
         sun.shadowStrength = 0.78f;
         sun.shadowBias = 0.04f;
@@ -2537,18 +2778,27 @@ public static class BuildWoxsenCampus
         AssetDatabase.AddObjectToAsset(tm, profile);
 
         var bloom = profile.Add<Bloom>(true);
-        bloom.intensity.Override(0.25f);
-        bloom.threshold.Override(1.1f);
+        bloom.intensity.Override(0.32f);
+        bloom.threshold.Override(1.05f);
+        bloom.scatter.Override(0.68f);
         AssetDatabase.AddObjectToAsset(bloom, profile);
 
         var vig = profile.Add<Vignette>(true);
-        vig.intensity.Override(0.18f);
+        vig.intensity.Override(0.20f);
+        vig.smoothness.Override(0.35f);
         AssetDatabase.AddObjectToAsset(vig, profile);
 
         var ca = profile.Add<ColorAdjustments>(true);
-        ca.saturation.Override(6f);
-        ca.contrast.Override(6f);
+        ca.postExposure.Override(0.04f);
+        ca.contrast.Override(15f);
+        ca.saturation.Override(8f);
         AssetDatabase.AddObjectToAsset(ca, profile);
+
+        var st = profile.Add<SplitToning>(true);
+        st.shadows.Override(WoxsenPalette.AcesShadowTint);
+        st.highlights.Override(WoxsenPalette.AcesHighlightTint);
+        st.balance.Override(10f);
+        AssetDatabase.AddObjectToAsset(st, profile);
 
         EditorUtility.SetDirty(profile);
 

@@ -13,6 +13,7 @@ namespace F1India.Editor
     {
         private const string CampusModelsPrefix = "Assets/_Project/Art/Models/Campus/";
         private const string CarModelsPrefix = "Assets/_Project/Art/Models/Cars/";
+        private const string HyderabadModelsPrefix = "Assets/_Project/Art/Models/Hyderabad/";
 
         private void OnPostprocessModel(GameObject g)
         {
@@ -23,6 +24,8 @@ namespace F1India.Editor
                 uvScale = 0.20f; // 1 tile = 5m x 5m
             else if (assetPath.StartsWith(CarModelsPrefix, StringComparison.OrdinalIgnoreCase))
                 uvScale = 1.60f; // 1 tile = 0.625m x 0.625m (carbon weave, tire tread, brushed rims)
+            else if (assetPath.StartsWith(HyderabadModelsPrefix, StringComparison.OrdinalIgnoreCase))
+                uvScale = 0.0694f; // fallback: 1 tile = ~14.4m (4 stories)
             else
                 return;
 

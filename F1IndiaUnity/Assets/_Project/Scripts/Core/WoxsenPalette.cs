@@ -70,6 +70,10 @@ namespace F1India.Core
         public static readonly Color ShadowAmbient   = Hex("#5A6D82");
         public static readonly Color GroundBounce    = Hex("#6E5844");
         public static readonly Color FogTint           = Hex("#D7CCB8");
+        public static readonly Color VolFogAmbient     = Hex("#8BA8C4");
+        public static readonly Color VolFogScatter     = Hex("#FFE0A8");
+        public static readonly Color AcesShadowTint    = Hex("#6C7D96");
+        public static readonly Color AcesHighlightTint = Hex("#FFEAD0");
         public static readonly Color EmissiveWarm      = Hex("#FFE3A3");
 
         // F1 car, VFX & broadcast HUD

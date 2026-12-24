@@ -12,6 +12,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_BrushedMetal
+    second: {fileID: 2100000, guid: 9d38c728bf1c44f72b4913b897a1bbdc, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_DarkConcrete
     second: {fileID: 2100000, guid: 244fdeff4320a40cb89b4e5a3beed198, type: 2}
   - first:
@@ -24,6 +29,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Mat_GoalWhite
     second: {fileID: 2100000, guid: 4073cc292a79b46c893b84d6c5c23970, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_PrecastFacade
+    second: {fileID: 2100000, guid: f20dff35b11e84cd29d986b6fdaf79e9, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
