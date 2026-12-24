@@ -42,7 +42,7 @@ public static class VerifyWoxsen
         }
 
         // Check landmark ground contact & size sanity
-        string[] checkNames = { "MainGate_Entrance", "AdminBlock", "VithalGandhiCentre_Library", "KiranBediHall", "TheOval_Cafe", "SportX_IndoorStadium", "Hyderabad_City_Gateway" };
+        string[] checkNames = { "MainGate_Entrance", "AdminBlock", "Woxsen_Amphitheater", "VithalGandhiCentre_Library", "KiranBediHall", "Hostel_East_Tower_1", "Hostel_West_North", "TheOval_Cafe", "SportX_IndoorStadium", "Hyderabad_City_Gateway" };
         var boundsLines = new List<string>();
         foreach (var n in checkNames)
         {

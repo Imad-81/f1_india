@@ -7,6 +7,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_BarkBrown
+    second: {fileID: 2100000, guid: 8dc9cfd4f19684d1f806a5f3ee5fdf36, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_DarkConcrete
     second: {fileID: 2100000, guid: 244fdeff4320a40cb89b4e5a3beed198, type: 2}
   - first:
@@ -17,8 +22,18 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_GoalWhite
+    second: {fileID: 2100000, guid: 4073cc292a79b46c893b84d6c5c23970, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_RawConcrete
     second: {fileID: 2100000, guid: 2ec463b112d214856abe33ac90a93b51, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_SolarDark
+    second: {fileID: 2100000, guid: 3b85e7a486b3742ab861fb07111553d8, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

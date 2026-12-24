@@ -1,9 +1,14 @@
 fileFormatVersion: 2
-guid: 67f6eb4c5714442d9b50429405bba712
+guid: 3c2ef72448de4419a8812d474ebbe1ad
 ModelImporter:
   serializedVersion: 24600
   internalIDToNameTable: []
   externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_CampusLawn
+    second: {fileID: 2100000, guid: d292bd49914ea4120aef306c3762354a, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -12,28 +17,13 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
-      name: Mat_GlazingTeal
-    second: {fileID: 2100000, guid: c14dd39cce03249199c77dee663ee72e, type: 2}
+      name: Mat_GoalWhite
+    second: {fileID: 2100000, guid: 4073cc292a79b46c893b84d6c5c23970, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: Mat_RawConcrete
     second: {fileID: 2100000, guid: 2ec463b112d214856abe33ac90a93b51, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: Mat_SteelCharcoal
-    second: {fileID: 2100000, guid: e04a968080e514c138f4573ad6c5282b, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: Mat_WarmPlaster
-    second: {fileID: 2100000, guid: e8517f09e6bcf4bebb086fa27a8a174c, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: Mat_WoxsenCoral
-    second: {fileID: 2100000, guid: a58f8843e306a458f9f253f29a294c1a, type: 2}
   materials:
     materialImportMode: 1
     materialName: 0
