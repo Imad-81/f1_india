@@ -23,6 +23,7 @@ using UnityEngine.SceneManagement;
 public static class BuildWoxsenCampus
 {
     private const string MatDir = "Assets/_Project/Art/Materials";
+    private const string TexDir = "Assets/_Project/Art/GeneratedTextures";
     private const string MeshDir = "Assets/_Project/Art/GeneratedMeshes";
     private const string ModelsDir = "Assets/_Project/Art/Models/Campus";
     private const string ScenePath = "Assets/_Project/Scenes/WoxsenCampus.unity";
@@ -214,15 +215,264 @@ public static class BuildWoxsenCampus
     }
 
     // -----------------------------------------------------------------------
-    // 1. Palette Materials & Skybox
+    // 1. Procedural Noise, Seamless Textures, Palette Materials & Skybox
     // -----------------------------------------------------------------------
+    #region Procedural Noise & Seamless Texture Generation
+    private static float Hash01(int ix, int iy, int seed)
+    {
+        unchecked
+        {
+            uint h = (uint)(ix * 374761393 + iy * 668265263 + seed * 1442695041);
+            h = (h ^ (h >> 13)) * 1274126177u;
+            h ^= h >> 16;
+            return (h & 0x00FFFFFFu) / 16777215f;
+        }
+    }
+
+    private static float PeriodicHash(int ix, int iy, int period, int seed)
+    {
+        int wx = ((ix % period) + period) % period;
+        int wy = ((iy % period) + period) % period;
+        return Hash01(wx, wy, seed);
+    }
+
+    private static float Quintic(float t) => t * t * t * (t * (t * 6f - 15f) + 10f);
+
+    private static float PeriodicValueNoise(float u, float v, int period, int seed)
+    {
+        float x = u * period;
+        float y = v * period;
+        int ix = Mathf.FloorToInt(x);
+        int iy = Mathf.FloorToInt(y);
+        float fx = Quintic(x - ix);
+        float fy = Quintic(y - iy);
+        float a = PeriodicHash(ix, iy, period, seed);
+        float b = PeriodicHash(ix + 1, iy, period, seed);
+        float c = PeriodicHash(ix, iy + 1, period, seed);
+        float d = PeriodicHash(ix + 1, iy + 1, period, seed);
+        return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
+    }
+
+    private static float PeriodicFbm(float u, float v, int basePeriod, int octaves, int seed, float persistence = 0.5f)
+    {
+        float sum = 0f, amp = 1f, norm = 0f;
+        int period = basePeriod;
+        for (int o = 0; o < octaves; o++)
+        {
+            sum += PeriodicValueNoise(u, v, period, seed + o * 31) * amp;
+            norm += amp;
+            amp *= persistence;
+            period *= 2;
+        }
+        return norm > 0f ? sum / norm : 0f;
+    }
+
+    private static float PeriodicWorley(float u, float v, int cells, int seed)
+    {
+        float x = u * cells;
+        float y = v * cells;
+        int ix = Mathf.FloorToInt(x);
+        int iy = Mathf.FloorToInt(y);
+        float minD = 999f;
+        for (int oy = -1; oy <= 1; oy++)
+        {
+            for (int ox = -1; ox <= 1; ox++)
+            {
+                int cx = ix + ox;
+                int cy = iy + oy;
+                float px = cx + PeriodicHash(cx, cy, cells, seed) * 0.85f + 0.075f;
+                float py = cy + PeriodicHash(cx, cy, cells, seed + 17) * 0.85f + 0.075f;
+                float dx = px - x;
+                float dy = py - y;
+                float d2 = dx * dx + dy * dy;
+                if (d2 < minD) minD = d2;
+            }
+        }
+        return Mathf.Clamp01(Mathf.Sqrt(minD));
+    }
+
+    private static float WorldValueNoise(float x, float z, int seed)
+    {
+        int ix = Mathf.FloorToInt(x);
+        int iz = Mathf.FloorToInt(z);
+        float fx = Quintic(x - ix);
+        float fz = Quintic(z - iz);
+        float a = Hash01(ix, iz, seed);
+        float b = Hash01(ix + 1, iz, seed);
+        float c = Hash01(ix, iz + 1, seed);
+        float d = Hash01(ix + 1, iz + 1, seed);
+        return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fz);
+    }
+
+    private static float WorldFbm(float x, float z, float freq, int octaves, int seed, float persistence = 0.5f)
+    {
+        float sum = 0f, amp = 1f, norm = 0f, f = freq;
+        for (int o = 0; o < octaves; o++)
+        {
+            sum += WorldValueNoise(x * f, z * f, seed + o * 53) * amp;
+            norm += amp;
+            amp *= persistence;
+            f *= 2.03f;
+        }
+        return norm > 0f ? sum / norm : 0f;
+    }
+
+    private static float WorldRidged(float x, float z, float freq, int octaves, int seed)
+    {
+        float sum = 0f, amp = 1f, norm = 0f, f = freq;
+        for (int o = 0; o < octaves; o++)
+        {
+            float n = WorldValueNoise(x * f, z * f, seed + o * 71) * 2f - 1f;
+            float r = 1f - Mathf.Abs(n);
+            sum += r * r * amp;
+            norm += amp;
+            amp *= 0.5f;
+            f *= 2.07f;
+        }
+        return norm > 0f ? sum / norm : 0f;
+    }
+
+    private static (Texture2D albedo, Texture2D normal) BuildSeamlessTexturePair(
+        string baseName, int size, Func<float, float, float> heightFn,
+        float albedoMin, float albedoMax, float normalStrength)
+    {
+        EnsureDir(TexDir);
+        string albPath = $"{TexDir}/{baseName}_Albedo.png";
+        string nrmPath = $"{TexDir}/{baseName}_Normal.png";
+
+        var h = new float[size, size];
+        float hMin = float.MaxValue, hMax = float.MinValue;
+        for (int y = 0; y < size; y++)
+        {
+            float v = (float)y / size;
+            for (int x = 0; x < size; x++)
+            {
+                float u = (float)x / size;
+                float val = heightFn(u, v);
+                h[x, y] = val;
+                if (val < hMin) hMin = val;
+                if (val > hMax) hMax = val;
+            }
+        }
+        float invSpan = (hMax - hMin) > 1e-5f ? 1f / (hMax - hMin) : 1f;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+                h[x, y] = (h[x, y] - hMin) * invSpan;
+
+        var albTex = new Texture2D(size, size, TextureFormat.RGBA32, true, false);
+        var nrmTex = new Texture2D(size, size, TextureFormat.RGBA32, true, true);
+        var albCols = new Color[size * size];
+        var nrmCols = new Color[size * size];
+
+        for (int y = 0; y < size; y++)
+        {
+            int ym = (y - 1 + size) % size;
+            int yp = (y + 1) % size;
+            for (int x = 0; x < size; x++)
+            {
+                int xm = (x - 1 + size) % size;
+                int xp = (x + 1) % size;
+                float hv = h[x, y];
+                float g = Mathf.Lerp(albedoMin, albedoMax, hv);
+                int idx = y * size + x;
+                albCols[idx] = new Color(g, g, g, 1f);
+
+                float dx = h[xp, y] - h[xm, y];
+                float dy = h[x, yp] - h[x, ym];
+                Vector3 n = new Vector3(-dx * normalStrength, -dy * normalStrength, 1f).normalized;
+                nrmCols[idx] = new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1f);
+            }
+        }
+        albTex.SetPixels(albCols);
+        albTex.Apply();
+        nrmTex.SetPixels(nrmCols);
+        nrmTex.Apply();
+
+        File.WriteAllBytes(Path.Combine(Directory.GetCurrentDirectory(), albPath), albTex.EncodeToPNG());
+        File.WriteAllBytes(Path.Combine(Directory.GetCurrentDirectory(), nrmPath), nrmTex.EncodeToPNG());
+        UnityEngine.Object.DestroyImmediate(albTex);
+        UnityEngine.Object.DestroyImmediate(nrmTex);
+
+        AssetDatabase.ImportAsset(albPath, ImportAssetOptions.ForceUpdate);
+        AssetDatabase.ImportAsset(nrmPath, ImportAssetOptions.ForceUpdate);
+
+        var albImp = AssetImporter.GetAtPath(albPath) as TextureImporter;
+        if (albImp != null)
+        {
+            albImp.textureType = TextureImporterType.Default;
+            albImp.sRGBTexture = true;
+            albImp.wrapMode = TextureWrapMode.Repeat;
+            albImp.filterMode = FilterMode.Trilinear;
+            albImp.anisoLevel = 4;
+            albImp.mipmapEnabled = true;
+            albImp.SaveAndReimport();
+        }
+        var nrmImp = AssetImporter.GetAtPath(nrmPath) as TextureImporter;
+        if (nrmImp != null)
+        {
+            nrmImp.textureType = TextureImporterType.NormalMap;
+            nrmImp.wrapMode = TextureWrapMode.Repeat;
+            nrmImp.filterMode = FilterMode.Trilinear;
+            nrmImp.anisoLevel = 4;
+            nrmImp.mipmapEnabled = true;
+            nrmImp.SaveAndReimport();
+        }
+
+        return (AssetDatabase.LoadAssetAtPath<Texture2D>(albPath), AssetDatabase.LoadAssetAtPath<Texture2D>(nrmPath));
+    }
+    #endregion
+
     private static Dictionary<string, Material> BuildAllMaterials()
     {
         var dict = new Dictionary<string, Material>();
         Shader urpLit = Shader.Find("Universal Render Pipeline/Lit")
                         ?? throw new InvalidOperationException("URP/Lit shader not found.");
 
-        void Make(string name, Color col, float smoothness = 0.18f, float metallic = 0f, Color? emission = null)
+        // Generate 7 seamless procedural surface texture pairs (Albedo + Tangent Normal)
+        var tAsphalt = BuildSeamlessTexturePair("Tex_Asphalt", 512,
+            (u, v) => 0.45f * (1f - PeriodicWorley(u, v, 44, 101))
+                    + 0.35f * PeriodicFbm(u, v, 24, 4, 109)
+                    + 0.20f * PeriodicFbm(u, v, 4, 2, 127),
+            0.80f, 1.00f, 2.2f);
+
+        var tConcrete = BuildSeamlessTexturePair("Tex_Concrete", 512,
+            (u, v) => 0.50f * PeriodicFbm(u, v, 6, 4, 211)
+                    + 0.25f * PeriodicFbm(u, v, 20, 3, 223)
+                    + 0.15f * (1f - PeriodicWorley(u, v, 28, 239))
+                    + 0.10f * Mathf.Abs(Mathf.Sin(v * Mathf.PI * 8f)),
+            0.85f, 1.00f, 1.6f);
+
+        var tGround = BuildSeamlessTexturePair("Tex_DeccanGround", 512,
+            (u, v) => 0.52f * PeriodicFbm(u, v, 8, 5, 307)
+                    + 0.30f * (1f - PeriodicWorley(u, v, 22, 317))
+                    + 0.18f * PeriodicFbm(u, v, 32, 2, 331),
+            0.83f, 1.00f, 2.4f);
+
+        var tGrass = BuildSeamlessTexturePair("Tex_GrassTurf", 256,
+            (u, v) => 0.55f * PeriodicFbm(u, v, 18, 4, 401)
+                    + 0.25f * PeriodicFbm(u, v, 5, 2, 419)
+                    + 0.20f * (1f - PeriodicWorley(u, v, 30, 431)),
+            0.86f, 1.00f, 1.5f);
+
+        var tTrack = BuildSeamlessTexturePair("Tex_TrackRubber", 256,
+            (u, v) => 0.60f * (1f - PeriodicWorley(u, v, 36, 503))
+                    + 0.40f * PeriodicFbm(u, v, 20, 3, 521),
+            0.88f, 1.00f, 1.4f);
+
+        var tFoliage = BuildSeamlessTexturePair("Tex_Foliage", 256,
+            (u, v) => 0.52f * (1f - PeriodicWorley(u, v, 16, 601))
+                    + 0.48f * PeriodicFbm(u, v, 10, 4, 613),
+            0.80f, 1.00f, 2.0f);
+
+        var tBark = BuildSeamlessTexturePair("Tex_Bark", 256,
+            (u, v) => {
+                float r = 1f - Mathf.Abs(PeriodicFbm(u, v * 0.25f, 16, 4, 701) * 2f - 1f);
+                return 0.70f * r + 0.30f * PeriodicFbm(u, v, 8, 3, 719);
+            },
+            0.78f, 1.00f, 2.6f);
+
+        void Make(string name, Color col, float smoothness = 0.18f, float metallic = 0f, Color? emission = null,
+                  Texture2D albedo = null, Texture2D normal = null, float bumpScale = 0.35f, float tileScale = 1f)
         {
             string path = $"{MatDir}/{name}.mat";
             Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -237,6 +487,30 @@ public static class BuildWoxsenCampus
             m.SetFloat("_Smoothness", smoothness);
             m.SetFloat("_Metallic", metallic);
             m.enableInstancing = true;
+
+            if (albedo != null)
+            {
+                m.SetTexture("_BaseMap", albedo);
+                m.SetTextureScale("_BaseMap", Vector2.one * tileScale);
+            }
+            else
+            {
+                m.SetTexture("_BaseMap", null);
+            }
+
+            if (normal != null)
+            {
+                m.EnableKeyword("_NORMALMAP");
+                m.SetTexture("_BumpMap", normal);
+                m.SetFloat("_BumpScale", bumpScale);
+                m.SetTextureScale("_BumpMap", Vector2.one * tileScale);
+            }
+            else
+            {
+                m.DisableKeyword("_NORMALMAP");
+                m.SetTexture("_BumpMap", null);
+            }
+
             if (emission.HasValue)
             {
                 m.EnableKeyword("_EMISSION");
@@ -247,46 +521,46 @@ public static class BuildWoxsenCampus
             dict[name] = m;
         }
 
-        Make("Mat_RawConcrete",       WoxsenPalette.RawConcrete,       0.15f);
-        Make("Mat_DarkConcrete",      WoxsenPalette.DarkConcrete,      0.15f);
-        Make("Mat_WarmPlaster",       WoxsenPalette.WarmPlaster,       0.18f);
+        Make("Mat_RawConcrete",       WoxsenPalette.RawConcrete,       0.15f, 0f, null, tConcrete.albedo, tConcrete.normal, 0.30f, 1.0f);
+        Make("Mat_DarkConcrete",      WoxsenPalette.DarkConcrete,      0.15f, 0f, null, tConcrete.albedo, tConcrete.normal, 0.32f, 1.0f);
+        Make("Mat_WarmPlaster",       WoxsenPalette.WarmPlaster,       0.18f, 0f, null, tConcrete.albedo, tConcrete.normal, 0.24f, 1.0f);
         Make("Mat_SteelCharcoal",     WoxsenPalette.SteelCharcoal,     0.48f, 0.72f);
         Make("Mat_BrushedMetal",      WoxsenPalette.BrushedMetal,      0.60f, 0.62f);
         Make("Mat_GlazingTeal",       WoxsenPalette.GlazingTeal,       0.84f, 0.25f);
         Make("Mat_WoxsenCoral",       WoxsenPalette.WoxsenCoral,       0.35f);
         Make("Mat_WaterTurquoise",    WoxsenPalette.WaterTurquoise,    0.88f, 0.08f);
-        Make("Mat_TrackTerracotta",   WoxsenPalette.TrackTerracotta,   0.18f);
+        Make("Mat_TrackTerracotta",   WoxsenPalette.TrackTerracotta,   0.18f, 0f, null, tTrack.albedo, tTrack.normal, 0.25f, 1.8f);
         Make("Mat_SolarDark",         WoxsenPalette.SolarDark,         0.80f, 0.55f);
-        Make("Mat_FoliageDark",       WoxsenPalette.FoliageDark,       0.12f);
-        Make("Mat_FoliageMid",        WoxsenPalette.FoliageMid,        0.14f);
-        Make("Mat_HedgeLush",         WoxsenPalette.HedgeLush,         0.10f);
-        Make("Mat_Bougainvillea",     WoxsenPalette.Bougainvillea,     0.22f);
-        Make("Mat_BarkBrown",         WoxsenPalette.BarkBrown,         0.10f);
+        Make("Mat_FoliageDark",       WoxsenPalette.FoliageDark,       0.12f, 0f, null, tFoliage.albedo, tFoliage.normal, 0.38f, 1.5f);
+        Make("Mat_FoliageMid",        WoxsenPalette.FoliageMid,        0.14f, 0f, null, tFoliage.albedo, tFoliage.normal, 0.36f, 1.5f);
+        Make("Mat_HedgeLush",         WoxsenPalette.HedgeLush,         0.10f, 0f, null, tFoliage.albedo, tFoliage.normal, 0.40f, 1.6f);
+        Make("Mat_Bougainvillea",     WoxsenPalette.Bougainvillea,     0.22f, 0f, null, tFoliage.albedo, tFoliage.normal, 0.34f, 1.6f);
+        Make("Mat_BarkBrown",         WoxsenPalette.BarkBrown,         0.10f, 0f, null, tBark.albedo, tBark.normal, 0.45f, 1.4f);
         Make("Mat_FlagSaffron",       WoxsenPalette.FlagSaffron,       0.32f);
         Make("Mat_SculptureLime",     WoxsenPalette.SculptureLime,     0.42f);
-        Make("Mat_AsphaltRoad",       WoxsenPalette.AsphaltRoad,       0.16f);
-        Make("Mat_HighwayAsphalt",    WoxsenPalette.HighwayAsphalt,    0.18f);
+        Make("Mat_AsphaltRoad",       WoxsenPalette.AsphaltRoad,       0.16f, 0f, null, tAsphalt.albedo, tAsphalt.normal, 0.42f, 1.2f);
+        Make("Mat_HighwayAsphalt",    WoxsenPalette.HighwayAsphalt,    0.18f, 0f, null, tAsphalt.albedo, tAsphalt.normal, 0.42f, 1.2f);
         Make("Mat_RoadLine",          WoxsenPalette.RoadLine,          0.22f);
-        Make("Mat_AsphaltMedianCurb", WoxsenPalette.AsphaltMedianCurb, 0.16f);
-        Make("Mat_DeccanEarth",       WoxsenPalette.DeccanEarth,       0.08f);
-        Make("Mat_OffroadDirt",       WoxsenPalette.OffroadDirt,       0.08f);
-        Make("Mat_GraniteRock",       WoxsenPalette.GraniteRock,       0.14f);
+        Make("Mat_AsphaltMedianCurb", WoxsenPalette.AsphaltMedianCurb, 0.16f, 0f, null, tConcrete.albedo, tConcrete.normal, 0.30f, 1.4f);
+        Make("Mat_DeccanEarth",       WoxsenPalette.DeccanEarth,       0.08f, 0f, null, tGround.albedo, tGround.normal, 0.42f, 0.9f);
+        Make("Mat_OffroadDirt",       WoxsenPalette.OffroadDirt,       0.08f, 0f, null, tGround.albedo, tGround.normal, 0.42f, 0.9f);
+        Make("Mat_GraniteRock",       WoxsenPalette.GraniteRock,       0.14f, 0f, null, tGround.albedo, tGround.normal, 0.45f, 1.1f);
         Make("Mat_EmissiveWarm",      WoxsenPalette.EmissiveWarm,      0.65f, 0f, WoxsenPalette.EmissiveWarm);
         Make("Mat_SignGreen",         WoxsenPalette.SignGreen,         0.35f);
         Make("Mat_GoalWhite",         WoxsenPalette.GoalWhite,         0.38f);
         Make("Mat_EssarBlue",         WoxsenPalette.EssarBlue,         0.40f);
-        Make("Mat_VillageOchre",      WoxsenPalette.VillageOchre,      0.14f);
-        Make("Mat_VillageBlue",       WoxsenPalette.VillageBlue,       0.20f);
-        Make("Mat_FieldOlive",        WoxsenPalette.FieldOlive,        0.10f);
-        Make("Mat_FieldHarvest",      WoxsenPalette.FieldHarvest,      0.10f);
-        Make("Mat_FieldDry",          WoxsenPalette.FieldDry,          0.10f);
-        Make("Mat_CampusLawn",        WoxsenPalette.CampusLawn,        0.12f);
-        Make("Mat_TurfDeep",          WoxsenPalette.TurfDeep,          0.16f);
-        Make("Mat_TurfStripeAlt",     WoxsenPalette.TurfStripeAlt,     0.16f);
-        Make("Mat_CricketOutfield",   WoxsenPalette.CricketOutfield,   0.14f);
-        Make("Mat_CricketRing",       WoxsenPalette.CricketRing,       0.10f);
-        Make("Mat_CourtBlue",         WoxsenPalette.CourtBlue,         0.24f);
-        Make("Mat_CourtGreen",        WoxsenPalette.CourtGreen,        0.24f);
+        Make("Mat_VillageOchre",      WoxsenPalette.VillageOchre,      0.14f, 0f, null, tConcrete.albedo, tConcrete.normal, 0.22f, 1.0f);
+        Make("Mat_VillageBlue",       WoxsenPalette.VillageBlue,       0.20f, 0f, null, tConcrete.albedo, tConcrete.normal, 0.20f, 1.0f);
+        Make("Mat_FieldOlive",        WoxsenPalette.FieldOlive,        0.10f, 0f, null, tGround.albedo, tGround.normal, 0.34f, 1.0f);
+        Make("Mat_FieldHarvest",      WoxsenPalette.FieldHarvest,      0.10f, 0f, null, tGround.albedo, tGround.normal, 0.34f, 1.0f);
+        Make("Mat_FieldDry",          WoxsenPalette.FieldDry,          0.10f, 0f, null, tGround.albedo, tGround.normal, 0.34f, 1.0f);
+        Make("Mat_CampusLawn",        WoxsenPalette.CampusLawn,        0.12f, 0f, null, tGrass.albedo, tGrass.normal, 0.28f, 1.6f);
+        Make("Mat_TurfDeep",          WoxsenPalette.TurfDeep,          0.16f, 0f, null, tGrass.albedo, tGrass.normal, 0.28f, 1.8f);
+        Make("Mat_TurfStripeAlt",     WoxsenPalette.TurfStripeAlt,     0.16f, 0f, null, tGrass.albedo, tGrass.normal, 0.28f, 1.8f);
+        Make("Mat_CricketOutfield",   WoxsenPalette.CricketOutfield,   0.14f, 0f, null, tGrass.albedo, tGrass.normal, 0.28f, 1.6f);
+        Make("Mat_CricketRing",       WoxsenPalette.CricketRing,       0.10f, 0f, null, tGround.albedo, tGround.normal, 0.36f, 1.2f);
+        Make("Mat_CourtBlue",         WoxsenPalette.CourtBlue,         0.24f, 0f, null, tTrack.albedo, tTrack.normal, 0.24f, 1.8f);
+        Make("Mat_CourtGreen",        WoxsenPalette.CourtGreen,        0.24f, 0f, null, tTrack.albedo, tTrack.normal, 0.24f, 1.8f);
 
         string vcPath = $"{MatDir}/Mat_TerrainVertexColor.mat";
         Material vcMat = AssetDatabase.LoadAssetAtPath<Material>(vcPath);
@@ -300,7 +574,13 @@ public static class BuildWoxsenCampus
         }
         else vcMat.shader = vcShader;
         vcMat.SetColor("_BaseColor", WoxsenPalette.GoalWhite);
-        if (vcMat.HasProperty("_Smoothness")) vcMat.SetFloat("_Smoothness", 0.08f);
+        vcMat.SetTexture("_BaseMap", tGround.albedo);
+        vcMat.SetTextureScale("_BaseMap", Vector2.one);
+        vcMat.EnableKeyword("_NORMALMAP");
+        vcMat.SetTexture("_BumpMap", tGround.normal);
+        vcMat.SetTextureScale("_BumpMap", Vector2.one);
+        vcMat.SetFloat("_BumpScale", 0.35f);
+        if (vcMat.HasProperty("_Smoothness")) vcMat.SetFloat("_Smoothness", 0.06f);
         EditorUtility.SetDirty(vcMat);
         dict["Mat_TerrainVertexColor"] = vcMat;
 
@@ -345,6 +625,7 @@ public static class BuildWoxsenCampus
 
             var objs = AssetDatabase.LoadAllAssetsAtPath(assetPath);
             bool changed = false;
+            bool needsUvs = false;
             foreach (var obj in objs)
             {
                 if (obj is Material subMat && _mats.TryGetValue(subMat.name, out Material targetMat))
@@ -352,8 +633,12 @@ public static class BuildWoxsenCampus
                     importer.AddRemap(new AssetImporter.SourceAssetIdentifier(subMat), targetMat);
                     changed = true;
                 }
+                else if (obj is Mesh m && (m.uv == null || m.uv.Length == 0 || m.tangents == null || m.tangents.Length == 0))
+                {
+                    needsUvs = true;
+                }
             }
-            if (changed) importer.SaveAndReimport();
+            if (changed || needsUvs) importer.SaveAndReimport();
             count++;
         }
         return count;
@@ -413,7 +698,8 @@ public static class BuildWoxsenCampus
                          + Bump(ux, uz, 102f, -295f, 20f, 2.8f)
                          + Bump(ux, uz, 175f, -212f, 18f, 2.4f);
             float h = Mathf.Max(0f, (wave + 1.2f) * 0.85f + mounds) * mask;
-            return h * Mathf.Clamp01((minRoadDist - 30f) / 20f);
+            h += (WorldFbm(x, z, 0.032f, 3, 77) - 0.5f) * 1.15f * mask;
+            return Mathf.Max(0f, h) * Mathf.Clamp01((minRoadDist - 30f) / 20f);
         }
 
         // Surrounding Kamkole Deccan rolling hills & broad flat-topped mesas (360° horizon bowl!)
@@ -421,7 +707,7 @@ public static class BuildWoxsenCampus
             Mathf.Max(-315f * S - x, x - 310f * S),
             Mathf.Max(-740f * S - z, z - 310f * S)
         ));
-        if (distCampus > 60f)
+        if (distCampus > 25f)
         {
             float roadPassMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(45f, 190f, minRoadDist));
             float villageMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(220f, 440f, Vector2.Distance(p, new Vector2(1080f, 80f))));
@@ -429,35 +715,45 @@ public static class BuildWoxsenCampus
             float envMask = roadPassMask * villageMask * hydMask;
             if (envMask > 0.001f)
             {
+                float ruralMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(25f, 110f, distCampus));
+                float ruralSwell = (WorldFbm(x, z, 0.006f, 3, 91) - 0.5f) * 2.6f * ruralMask;
+                if (distCampus <= 60f)
+                    return ruralSwell * envMask;
+
                 float rise = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(70f, 460f, distCampus));
-                float n1 = Mathf.PerlinNoise(x * 0.0014f + 11.3f, z * 0.0014f + 7.1f);
-                float n2 = Mathf.PerlinNoise(x * 0.0028f + 31.7f, z * 0.0028f + 19.4f);
+                float n1 = WorldFbm(x, z, 0.0015f, 3, 11);
+                float n2 = WorldFbm(x, z, 0.0030f, 2, 31);
                 float nBlend = Mathf.Clamp01(n1 * 0.72f + n2 * 0.28f);
                 float mesa = 1f - Mathf.Pow(1f - nBlend, 1.65f);
                 float baseRidge = Mathf.Lerp(26f, 76f, mesa) * rise;
 
+                // Domain-warp coordinates by +/-55m fBm so mesa silhouettes curve organically!
+                float wx = x + (WorldFbm(x, z, 0.0016f, 2, 17) - 0.5f) * 110f;
+                float wz = z + (WorldFbm(x, z, 0.0016f, 2, 29) - 0.5f) * 110f;
+
                 float hillMax = 0f;
                 // West range (behind Cricket & Hostels)
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, -980f, -320f, 420f, 340f, 15f, 88f));
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, -1180f, -880f, 460f, 360f, -20f, 96f));
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, -920f, 260f, 380f, 290f, 25f, 72f));
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, -1450f, -100f, 480f, 400f, 10f, 108f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, -980f, -320f, 420f, 340f, 15f, 88f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, -1180f, -880f, 460f, 360f, -20f, 96f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, -920f, 260f, 380f, 290f, 25f, 72f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, -1450f, -100f, 480f, 400f, 10f, 108f));
                 // South range (behind Football & SportX)
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, -480f, -1480f, 460f, 340f, -12f, 92f));
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, 220f, -1520f, 500f, 360f, 18f, 104f));
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, 920f, -1380f, 460f, 350f, -25f, 86f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, -480f, -1480f, 460f, 340f, -12f, 92f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, 220f, -1520f, 500f, 360f, 18f, 104f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, 920f, -1380f, 460f, 350f, -25f, 86f));
                 // East / SE range (behind Admin & Offroad)
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, 820f, -780f, 420f, 340f, 22f, 94f));
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, 1360f, -860f, 480f, 380f, -15f, 105f));
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, 1880f, -1080f, 520f, 380f, 12f, 96f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, 820f, -780f, 420f, 340f, 22f, 94f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, 1360f, -860f, 480f, 380f, -15f, 105f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, 1880f, -1080f, 520f, 380f, 12f, 96f));
                 // North range (beyond NH-65)
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, -640f, 960f, 460f, 340f, -18f, 84f));
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, 120f, 920f, 480f, 330f, 10f, 92f));
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, 840f, 860f, 440f, 340f, -14f, 82f));
-                hillMax = Mathf.Max(hillMax, FlatTopHill(x, z, 1580f, 740f, 480f, 350f, 20f, 90f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, -640f, 960f, 460f, 340f, -18f, 84f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, 120f, 920f, 480f, 330f, 10f, 92f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, 840f, 860f, 440f, 340f, -14f, 82f));
+                hillMax = Mathf.Max(hillMax, FlatTopHill(wx, wz, 1580f, 740f, 480f, 350f, 20f, 90f));
 
-                float hillVaried = hillMax > 0.1f ? hillMax + (n2 - 0.5f) * 14f * Mathf.Clamp01(hillMax / 40f) : 0f;
-                return Mathf.Min(114f, Mathf.Max(baseRidge, hillVaried)) * envMask;
+                float strata = (WorldRidged(x, z, 0.0042f, 3, 43) - 0.35f) * 11f * Mathf.Clamp01(hillMax / 45f);
+                float hillVaried = hillMax > 0.1f ? hillMax + (n2 - 0.5f) * 14f * Mathf.Clamp01(hillMax / 40f) + strata : 0f;
+                return Mathf.Clamp(Mathf.Max(baseRidge, hillVaried) + ruralSwell, -2f, 116f) * envMask;
             }
         }
         return 0f;
@@ -485,21 +781,24 @@ public static class BuildWoxsenCampus
         return height * t * t * (3f - 2f * t);
     }
 
-    private static Color GetTerrainColor(float x, float z, float h)
+    private static Color GetTerrainColor(float x, float z, float h, float normalY)
     {
         float ux = x / S, uz = z / S;
+        float micro = WorldFbm(x, z, 0.018f, 3, 61);
         if (ux >= -10f && ux <= 228f && uz >= -332f && uz <= -166f)
-            return WoxsenPalette.OffroadDirt;
+            return Color.Lerp(WoxsenPalette.OffroadDirt, WoxsenPalette.DeccanEarth, (micro - 0.5f) * 0.25f + 0.15f);
 
         bool inCampus =
             (ux >= -25f && ux <= 245f && uz >= -170f && uz <= 52f) ||
             (ux >= -235f && ux <= 100f && uz >= -480f && uz <= -308f) ||
             (ux >= -305f && ux <= 145f && uz >= -725f && uz <= -455f);
-        if (inCampus) return WoxsenPalette.CampusLawn;
+        if (inCampus) return Color.Lerp(WoxsenPalette.CampusLawn, WoxsenPalette.FieldOlive, (micro - 0.5f) * 0.16f + 0.08f);
 
         float angle = 0.21f;
-        float rx = x * Mathf.Cos(angle) - z * Mathf.Sin(angle);
-        float rz = x * Mathf.Sin(angle) + z * Mathf.Cos(angle);
+        float warpX = (WorldFbm(x, z, 0.0055f, 2, 131) - 0.5f) * 48f;
+        float warpZ = (WorldFbm(x, z, 0.0055f, 2, 149) - 0.5f) * 48f;
+        float rx = (x + warpX) * Mathf.Cos(angle) - (z + warpZ) * Mathf.Sin(angle);
+        float rz = (x + warpX) * Mathf.Sin(angle) + (z + warpZ) * Mathf.Cos(angle);
         int cellX = Mathf.FloorToInt(rx / 105f);
         int cellZ = Mathf.FloorToInt(rz / 84f);
         int hash = Mathf.Abs(cellX * 73856093 ^ cellZ * 19349663) % 5;
@@ -511,6 +810,9 @@ public static class BuildWoxsenCampus
             3 => WoxsenPalette.DeccanEarth,
             _ => WoxsenPalette.FieldOlive,
         };
+        // Organic +/-10% micro-tonal variation across farmland cells
+        Color tintTarget = (micro > 0.5f) ? WoxsenPalette.FieldDry : WoxsenPalette.FieldOlive;
+        baseCol = Color.Lerp(baseCol, tintTarget, Mathf.Abs(micro - 0.5f) * 0.28f);
 
         if (h > 14f)
         {
@@ -523,6 +825,12 @@ public static class BuildWoxsenCampus
             Color crestCol = Color.Lerp(WoxsenPalette.FieldOlive, WoxsenPalette.GraniteRock, 0.45f);
             float tCrest = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(58f, 105f, h));
             baseCol = Color.Lerp(baseCol, crestCol, tCrest);
+        }
+        // Steeper Deccan rock-face exposure on hillside facets
+        if (h > 16f && normalY < 0.945f)
+        {
+            float rockT = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.945f, 0.855f, normalY));
+            baseCol = Color.Lerp(baseCol, WoxsenPalette.GraniteRock, rockT * 0.65f);
         }
         return baseCol;
     }
@@ -547,6 +855,7 @@ public static class BuildWoxsenCampus
 
         var verts = new List<Vector3>(nx * nz * 6);
         var cols = new List<Color>(nx * nz * 6);
+        var uvs = new List<Vector2>(nx * nz * 6);
         var tris = new List<int>(nx * nz * 6);
 
         Vector3[,] grid = new Vector3[nx + 1, nz + 1];
@@ -571,17 +880,25 @@ public static class BuildWoxsenCampus
                 Vector3 c1 = (v00 + v01 + v11) / 3f;
                 Vector3 c2 = (v00 + v11 + v10) / 3f;
                 if (!InsideAmphitheaterCutout(c1.x, c1.z))
-                    AddFlatTri(verts, cols, tris, v00, v01, v11, GetTerrainColor(c1.x, c1.z, c1.y));
+                {
+                    float ny1 = Mathf.Abs(Vector3.Cross(v01 - v00, v11 - v00).normalized.y);
+                    AddFlatTri(verts, cols, uvs, tris, v00, v01, v11, GetTerrainColor(c1.x, c1.z, c1.y, ny1));
+                }
                 if (!InsideAmphitheaterCutout(c2.x, c2.z))
-                    AddFlatTri(verts, cols, tris, v00, v11, v10, GetTerrainColor(c2.x, c2.z, c2.y));
+                {
+                    float ny2 = Mathf.Abs(Vector3.Cross(v11 - v00, v10 - v00).normalized.y);
+                    AddFlatTri(verts, cols, uvs, tris, v00, v11, v10, GetTerrainColor(c2.x, c2.z, c2.y, ny2));
+                }
             }
         }
 
         Mesh m = new Mesh { name = "Woxsen_GroundMesh", indexFormat = IndexFormat.UInt32 };
         m.SetVertices(verts);
         m.SetColors(cols);
+        m.SetUVs(0, uvs);
         m.SetTriangles(tris, 0);
         m.RecalculateNormals();
+        m.RecalculateTangents();
         m.RecalculateBounds();
         SaveMeshAsset(m, $"{MeshDir}/Woxsen_GroundMesh.asset");
 
@@ -604,11 +921,15 @@ public static class BuildWoxsenCampus
         return (lx * lx) / (rx * rx) + (lz * lz) / (rz * rz) < 1.0f;
     }
 
-    private static void AddFlatTri(List<Vector3> verts, List<Color> cols, List<int> tris, Vector3 a, Vector3 b, Vector3 c, Color col)
+    private static void AddFlatTri(List<Vector3> verts, List<Color> cols, List<Vector2> uvs, List<int> tris, Vector3 a, Vector3 b, Vector3 c, Color col)
     {
+        const float terrainUvScale = 0.04f;
         int i = verts.Count;
         verts.Add(a); verts.Add(b); verts.Add(c);
         cols.Add(col); cols.Add(col); cols.Add(col);
+        uvs.Add(new Vector2(a.x * terrainUvScale, a.z * terrainUvScale));
+        uvs.Add(new Vector2(b.x * terrainUvScale, b.z * terrainUvScale));
+        uvs.Add(new Vector2(c.x * terrainUvScale, c.z * terrainUvScale));
         tris.Add(i); tris.Add(i + 1); tris.Add(i + 2);
     }
 
@@ -1102,6 +1423,7 @@ public static class BuildWoxsenCampus
         public Vector3 Pos;
         public float YawDeg;
         public float Scale;
+        public Vector2 LeanDeg;
     }
 
     private static int BakeForestChunks(List<ForestTreeInstance> instances, Transform parent)
@@ -1128,6 +1450,7 @@ public static class BuildWoxsenCampus
         // Load template mesh geometry once per tree species
         var tplVerts = new Vector3[fbxNames.Length][];
         var tplNorms = new Vector3[fbxNames.Length][];
+        var tplUvs = new Vector2[fbxNames.Length][];
         var tplTrisBySlot = new List<int>[fbxNames.Length][];
         for (int t = 0; t < fbxNames.Length; t++)
         {
@@ -1143,13 +1466,26 @@ public static class BuildWoxsenCampus
             Mesh mesh = mf.sharedMesh;
             var localVerts = mesh.vertices;
             var localNorms = mesh.normals;
+            var localUvs = mesh.uv;
             var l2w = mf.transform.localToWorldMatrix;
             tplVerts[t] = new Vector3[localVerts.Length];
             tplNorms[t] = new Vector3[localVerts.Length];
+            tplUvs[t] = new Vector2[localVerts.Length];
             for (int v = 0; v < localVerts.Length; v++)
             {
-                tplVerts[t][v] = l2w.MultiplyPoint3x4(localVerts[v]);
-                tplNorms[t][v] = (localNorms != null && v < localNorms.Length) ? l2w.MultiplyVector(localNorms[v]).normalized : Vector3.up;
+                Vector3 lv = l2w.MultiplyPoint3x4(localVerts[v]);
+                Vector3 ln = (localNorms != null && v < localNorms.Length) ? l2w.MultiplyVector(localNorms[v]).normalized : Vector3.up;
+                tplVerts[t][v] = lv;
+                tplNorms[t][v] = ln;
+                if (localUvs != null && v < localUvs.Length)
+                    tplUvs[t][v] = localUvs[v];
+                else
+                {
+                    float ax = Mathf.Abs(ln.x), ay = Mathf.Abs(ln.y), az = Mathf.Abs(ln.z);
+                    tplUvs[t][v] = (ay >= ax && ay >= az) ? new Vector2(lv.x, lv.z) * 0.20f
+                                 : (ax >= az) ? new Vector2(lv.z, lv.y) * 0.20f
+                                              : new Vector2(lv.x, lv.y) * 0.20f;
+                }
             }
 
             var sharedMats = mr.sharedMaterials;
@@ -1190,6 +1526,7 @@ public static class BuildWoxsenCampus
 
                 var verts = new List<Vector3>(bucket.Count * 220);
                 var norms = new List<Vector3>(bucket.Count * 220);
+                var uvs = new List<Vector2>(bucket.Count * 220);
                 var trisBySlot = new List<int>[slotMatNames.Length];
                 for (int s = 0; s < slotMatNames.Length; s++) trisBySlot[s] = new List<int>(bucket.Count * 40);
 
@@ -1198,14 +1535,16 @@ public static class BuildWoxsenCampus
                     int t = inst.TreeType;
                     var tv = tplVerts[t];
                     var tn = tplNorms[t];
+                    var tu = tplUvs[t];
                     int baseVert = verts.Count;
-                    Quaternion q = Quaternion.Euler(0f, inst.YawDeg, 0f);
+                    Quaternion q = Quaternion.Euler(inst.LeanDeg.x, inst.YawDeg, inst.LeanDeg.y);
                     float sc = inst.Scale;
                     Vector3 pos = inst.Pos;
                     for (int vi = 0; vi < tv.Length; vi++)
                     {
                         verts.Add(pos + q * (tv[vi] * sc));
                         norms.Add(q * tn[vi]);
+                        uvs.Add(tu[vi]);
                     }
                     for (int s = 0; s < slotMatNames.Length; s++)
                     {
@@ -1229,8 +1568,10 @@ public static class BuildWoxsenCampus
                 Mesh chunkMesh = new Mesh { name = $"Woxsen_ForestChunk_{cx}_{cz}", indexFormat = IndexFormat.UInt32 };
                 chunkMesh.SetVertices(verts);
                 chunkMesh.SetNormals(norms);
+                chunkMesh.SetUVs(0, uvs);
                 chunkMesh.subMeshCount = activeTris.Count;
                 for (int s = 0; s < activeTris.Count; s++) chunkMesh.SetTriangles(activeTris[s], s);
+                chunkMesh.RecalculateTangents();
                 chunkMesh.RecalculateBounds();
                 SaveMeshAsset(chunkMesh, $"{MeshDir}/Woxsen_ForestChunk_{cx}_{cz}.asset");
 
@@ -1258,7 +1599,10 @@ public static class BuildWoxsenCampus
         {
             float h = GetTerrainHeight(p.x, p.y);
             float y = (h > 1f) ? h - 0.55f : h;
-            forestTrees.Add(new ForestTreeInstance { TreeType = type, Pos = new Vector3(p.x, y, p.y), YawDeg = yaw, Scale = scale });
+            Vector2 lean = new Vector2(
+                Mathf.Lerp(-3.5f, 3.5f, (float)rng.NextDouble()),
+                Mathf.Lerp(-3.5f, 3.5f, (float)rng.NextDouble()));
+            forestTrees.Add(new ForestTreeInstance { TreeType = type, Pos = new Vector3(p.x, y, p.y), YawDeg = yaw, Scale = scale, LeanDeg = lean });
         }
 
         // Campus Compound Wall flanking Main Gate along NH-65 frontage (stops before Essar Petrol Bunk driveway!)
@@ -1464,10 +1808,11 @@ public static class BuildWoxsenCampus
                 float h = GetTerrainHeight(px, pz);
                 if (h < 8f) continue;
 
-                float fn = Mathf.PerlinNoise(px * 0.0022f + 5.7f, pz * 0.0022f + 13.1f);
+                float moistureNoise = WorldFbm(px, pz, 0.0022f, 3, 251);
+                float biomeNoise = WorldFbm(px, pz, 0.0014f, 2, 277);
                 if (h <= 80f)
                 {
-                    if (fn <= 0.14f || rng.NextDouble() > 0.86) continue;
+                    if (moistureNoise <= 0.18f || rng.NextDouble() > 0.88) continue;
                 }
                 else
                 {
@@ -1477,10 +1822,16 @@ public static class BuildWoxsenCampus
                 Vector2 p = new Vector2(px, pz);
                 if (IsOnAnyRoad(p, 18f) || IsInsideBlockedZone(p) || IsInsideAnyBuilding(p, 16f) || NearVillage(p, 20f)) continue;
 
-                // 45% Neem (0), 35% Banyan (1), 20% Cypress (2) — authentic Telangana hill forest!
+                // Biome-noise species clumping: low -> Banyan groves, mid -> Neem woodlands, high -> Cypress ridges
                 double sp = rng.NextDouble();
-                int type = sp < 0.45 ? 0 : (sp < 0.80 ? 1 : 2);
-                float scale = Mathf.Lerp(1.10f, 1.85f, (float)rng.NextDouble());
+                int type;
+                if (biomeNoise < 0.38f)
+                    type = sp < 0.60 ? 1 : (sp < 0.90 ? 0 : 2);
+                else if (biomeNoise < 0.68f)
+                    type = sp < 0.60 ? 0 : (sp < 0.85 ? 1 : 2);
+                else
+                    type = sp < 0.50 ? 2 : (sp < 0.82 ? 0 : 1);
+                float scale = Mathf.Lerp(1.08f, 1.88f, moistureNoise * 0.65f + (float)rng.NextDouble() * 0.35f);
                 AddForestTree(type, p, (float)rng.NextDouble() * 360f, scale);
             }
         }
@@ -1756,12 +2107,17 @@ public static class BuildWoxsenCampus
             Tris.Add(i); Tris.Add(i + 1); Tris.Add(i + 2);
         }
 
-        public Mesh ToMesh(string name)
+        public Mesh ToMesh(string name, float uvScale = 0.12f)
         {
             var m = new Mesh { name = name, indexFormat = Verts.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            var uvs = new Vector2[Verts.Count];
+            for (int i = 0; i < Verts.Count; i++)
+                uvs[i] = new Vector2(Verts[i].x * uvScale, Verts[i].z * uvScale);
             m.SetVertices(Verts);
+            m.SetUVs(0, uvs);
             m.SetTriangles(Tris, 0);
             m.RecalculateNormals();
+            m.RecalculateTangents();
             m.RecalculateBounds();
             SaveMeshAsset(m, $"{MeshDir}/{name}.asset");
             return m;
