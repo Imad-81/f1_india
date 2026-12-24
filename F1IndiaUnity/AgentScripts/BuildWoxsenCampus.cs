@@ -114,7 +114,7 @@ public static class BuildWoxsenCampus
     private static readonly Vector2[] HostelEastSpur =
     {
         V(-35f, -369f),
-        V(48f, -369f),
+        V(62f, -369f),
     };
 
     private static readonly Vector2[] OffroadShortcut =
@@ -122,22 +122,22 @@ public static class BuildWoxsenCampus
         V(112f, -158f),
         V(100f, -200f),
         V(74f, -246f),
-        V(46f, -288f),
-        V(20f, -330f),
-        V(-16f, -369f),
+        V(48f, -290f),
+        V(24f, -326f),
+        V(10f, -346f),
     };
 
     private static readonly Vector2[] OvalApron =
     {
-        V(-78f, -456f),
-        V(-96f, -482f),
-        V(-92f, -516f),
+        V(-76f, -456f),
+        V(-95f, -482f),
+        V(-91f, -516f),
     };
 
     private static readonly Vector2 CricketCenter = V(-178f, -612f);
     private static readonly Vector2 TurfsCenter = V(-66f, -578f);
     private static readonly Vector2 FootballCenter = V(38f, -586f);
-    private static readonly Vector2 OvalCenter = V(-58f, -481f);
+    private static readonly Vector2 OvalCenter = V(-50f, -481f);
     private static readonly Vector2 AmphitheaterPos = V(136f, -12f);
     private const float AmphitheaterYaw = 18f;
 
@@ -158,11 +158,12 @@ public static class BuildWoxsenCampus
         EnsureDir("Assets/_Project/Scenes");
         EnsureDir("Assets/_Project/Settings");
 
+        // NOTE: HostelEastSpur is intentionally excluded so it drapes smoothly down the -5m hostel slope!
         _allRoadsForFlattening = new List<Vector2[]>
         {
             Nh65Points, EntranceAvenue, AcademicWestSpine, AcademicNorthBranch,
             AcademicEastBranch, AcademicSouthBranch, MidCampusSpine, LowerCampusSpine,
-            HostelEastSpur, OvalApron
+            OvalApron
         };
 
         _intersections = new List<Vector2>
@@ -364,16 +365,36 @@ public static class BuildWoxsenCampus
         float minRoadDist = 9999f;
         foreach (var poly in _allRoadsForFlattening)
             minRoadDist = Mathf.Min(minRoadDist, DistToPolyline(p, poly));
-        minRoadDist = Mathf.Min(minRoadDist, Vector2.Distance(p, Roundabout1Pos) - 34f);
-        minRoadDist = Mathf.Min(minRoadDist, Vector2.Distance(p, Roundabout2Pos) - 24f);
+        minRoadDist = Mathf.Min(minRoadDist, Vector2.Distance(p, Roundabout1Pos) - 37f);
+        minRoadDist = Mathf.Min(minRoadDist, Vector2.Distance(p, Roundabout2Pos) - 29f);
 
-        // Flat campus & highway pads
+        // Hostel Basin Decline: -5.0m drop across a smooth 20m slope away from the elevated main spine!
+        float hostelZMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-410f, -455f, z))
+                          * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-646f, -674f, z)));
+        if (hostelZMask > 0.001f)
+        {
+            // Keep main spine & Roundabout #2 at Y=0 out to 12.5m, then smoothly decline over 20m (12.5 -> 32.5m)!
+            float dSpine = Mathf.Min(
+                DistToPolyline(p, MidCampusSpine),
+                DistToPolyline(p, LowerCampusSpine));
+            float dRound2 = Vector2.Distance(p, Roundabout2Pos) - 16f;
+            float dFromMainRoad = Mathf.Min(dSpine, dRound2);
+            float slopeMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(12.5f, 32.5f, dFromMainRoad));
+
+            // Taper smoothly back toward Y=0 outside the far east/west edges of the hostel terrace
+            float outerXMask = (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(190f, 305f, x)))
+                             * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-330f, -415f, x)));
+            float drop = -5.0f * hostelZMask * slopeMask * outerXMask;
+            if (drop < -0.001f)
+                return drop;
+        }
+
+        // Flat campus & highway pads (excluding Hostel zone so the -5m decline stays intact!)
         if (x >= -30f * S && x <= 265f * S && z >= -170f * S && z <= 45f * S) return 0f;
-        if (x >= -245f * S && x <= 110f * S && z >= -485f * S && z <= -305f * S) return 0f;
-        if (x >= -285f * S && x <= 130f * S && z >= -730f * S && z <= -455f * S) return 0f;
+        if (x >= -285f * S && x <= 130f * S && z >= -730f * S && z <= -465f * S) return 0f;
         if (x >= 1020f * S && x <= 1450f * S && z >= -180f * S && z <= 120f * S) return 0f;
         if (x >= -60f * S && x <= 280f * S && z >= 110f * S && z <= 290f * S) return 0f;
-        if (minRoadDist < 34f) return 0f;
+        if (minRoadDist < 22f) return 0f;
 
         // Offroad Deccan zone (scaled 1.45x)
         if (x >= -8f * S && x <= 235f * S && z >= -335f * S && z <= -165f * S)
@@ -443,10 +464,23 @@ public static class BuildWoxsenCampus
         };
     }
 
+    private static float[] BuildAxisCoords(float min, float max, float fineMin, float fineMax, float fineStep, float coarseStep)
+    {
+        var coords = new List<float>();
+        for (float v = min; v < fineMin; v += coarseStep) coords.Add(v);
+        for (float v = fineMin; v < fineMax; v += fineStep) coords.Add(v);
+        for (float v = fineMax; v <= max; v += coarseStep) coords.Add(v);
+        if (coords[coords.Count - 1] < max) coords.Add(max);
+        return coords.ToArray();
+    }
+
     private static void BuildTerrain(Transform parent)
     {
-        int nx = Mathf.CeilToInt((TerrainMaxX - TerrainMinX) / TerrainStep);
-        int nz = Mathf.CeilToInt((TerrainMaxZ - TerrainMinZ) / TerrainStep);
+        // Adaptive grid: fine 8m cells inside core campus (silky 20m hostel slope!), 28m outside for WebGL perf
+        float[] xs = BuildAxisCoords(TerrainMinX, TerrainMaxX, -460f, 420f, 8f, 28f);
+        float[] zs = BuildAxisCoords(TerrainMinZ, TerrainMaxZ, -1120f, 440f, 8f, 28f);
+        int nx = xs.Length - 1;
+        int nz = zs.Length - 1;
 
         var verts = new List<Vector3>(nx * nz * 6);
         var cols = new List<Color>(nx * nz * 6);
@@ -455,10 +489,10 @@ public static class BuildWoxsenCampus
         Vector3[,] grid = new Vector3[nx + 1, nz + 1];
         for (int ix = 0; ix <= nx; ix++)
         {
-            float x = TerrainMinX + ix * TerrainStep;
+            float x = xs[ix];
             for (int iz = 0; iz <= nz; iz++)
             {
-                float z = TerrainMinZ + iz * TerrainStep;
+                float z = zs[iz];
                 grid[ix, iz] = new Vector3(x, GetTerrainHeight(x, z), z);
             }
         }
@@ -535,42 +569,48 @@ public static class BuildWoxsenCampus
         const float yMedianGrass = 0.30f;
         const float yCurbTop = 0.34f;
 
-        // NH-65 4-lane divided highway: two 13.5m carriageways + 3.2m bush median (total 30.2m!)
+        // NH-65 4-lane divided highway: two 15.0m carriageways + 3.2m bush median (total 33.2m for multiplayer!)
         AddDividedBoulevard(hwyBuilder, curbBuilder, medianLawnBuilder, lineBuilder,
-            Nh65Points, laneWidth: 13.5f, medianWidth: 3.2f, yRoad, yCurbTop, yMedianGrass, yLine,
+            Nh65Points, laneWidth: 15.0f, medianWidth: 3.2f, yRoad, yCurbTop, yMedianGrass, yLine,
             sampleStep: 18f, spacing: 15f, hasDoubleLaneDash: true, nh65Medians);
 
-        // Main Entrance Parkway (Main Gate -> Roundabout #1): two 8.5m carriageways + 13.5m lush green parkway median!
+        // Main Entrance Parkway (Main Gate -> Roundabout #1): two 10.5m carriageways + 13.0m lush green median (total 34m!)
         AddDividedBoulevard(roadBuilder, curbBuilder, medianLawnBuilder, lineBuilder,
-            EntranceAvenue, laneWidth: 8.5f, medianWidth: 13.5f, yRoad, yCurbTop, yMedianGrass, yLine,
+            EntranceAvenue, laneWidth: 10.5f, medianWidth: 13.0f, yRoad, yCurbTop, yMedianGrass, yLine,
             sampleStep: 10f, spacing: 12f, hasDoubleLaneDash: true, parkwayMedians);
 
-        // Roundabout #1 (Main Gate Fountain)
-        AddRing(roadBuilder, Roundabout1Pos, 17.5f, 33.5f, 36, yRoad);
+        // Roundabout #1 (Main Gate Fountain — wider 19m drivable ring!)
+        AddRing(roadBuilder, Roundabout1Pos, 17.5f, 36.5f, 36, yRoad);
         AddRing(curbBuilder, Roundabout1Pos, 16.5f, 17.7f, 36, yCurbTop);
         AddDisc(medianLawnBuilder, Roundabout1Pos, 16.6f, 32, yMedianGrass);
-        AddRing(lineBuilder, Roundabout1Pos, 25.3f, 25.7f, 36, yLine);
+        AddRing(lineBuilder, Roundabout1Pos, 26.8f, 27.2f, 36, yLine);
 
-        // Primary 2-lane divided campus boulevards: two 6.5m carriageways + 2.8m raised bush median (total 15.8m!)
+        // Primary 2-lane divided campus boulevards: two 9.0m carriageways + 3.0m raised bush median (total 21.0m!)
         Vector2[][] primaryRoads = { AcademicWestSpine, AcademicNorthBranch, AcademicEastBranch, AcademicSouthBranch, MidCampusSpine, LowerCampusSpine };
         foreach (var r in primaryRoads)
         {
             AddDividedBoulevard(roadBuilder, curbBuilder, medianLawnBuilder, lineBuilder,
-                r, laneWidth: 6.5f, medianWidth: 2.8f, yRoad, yCurbTop, yMedianGrass, yLine,
+                r, laneWidth: 9.0f, medianWidth: 3.0f, yRoad, yCurbTop, yMedianGrass, yLine,
                 sampleStep: 8f, spacing: 10.5f, hasDoubleLaneDash: false, campusMedians);
         }
 
-        // Secondary campus access spurs (East Hostel Spur & Oval Apron)
-        AddRibbon(roadBuilder, HostelEastSpur, 11.0f, yRoad, 8f);
-        AddOffsetDashedLine(lineBuilder, HostelEastSpur, 0f, 0.24f, yLine, 4f, 4f);
-        AddRibbon(roadBuilder, OvalApron, 10.0f, yRoad, 6f);
-        AddOffsetDashedLine(lineBuilder, OvalApron, 0f, 0.22f, yLine, 3.5f, 3.5f);
+        // Sloped East Hostel Spur — draped smoothly down the -5m / 20m hostel decline!
+        var spurRoad = new MeshBuilder();
+        var spurLines = new MeshBuilder();
+        AddTerrainDrapedRibbon(spurRoad, HostelEastSpur, 13.5f, 0.14f, 2.5f);
+        AddTerrainDrapedDashedLine(spurLines, HostelEastSpur, 0.26f, 0.19f, 4f, 4f, 2.5f);
+        CreateMeshGO("Woxsen_CampusRoads_SlopedSpur", spurRoad.ToMesh("Woxsen_SlopedHostelSpur"), _mats["Mat_AsphaltRoad"], parent, true);
+        CreateMeshGO("Woxsen_SlopedSpurMarkings", spurLines.ToMesh("Woxsen_SlopedSpurMarkings"), _mats["Mat_RoadLine"], parent, false);
 
-        // Roundabout #2 (Road Fountain near 15F Hostel Towers & Blue Embers)
-        AddRing(roadBuilder, Roundabout2Pos, 13.5f, 26.5f, 32, yRoad);
+        // Secondary Oval Apron (widened to 12.0m)
+        AddRibbon(roadBuilder, OvalApron, 12.0f, yRoad, 6f);
+        AddOffsetDashedLine(lineBuilder, OvalApron, 0f, 0.24f, yLine, 3.5f, 3.5f);
+
+        // Roundabout #2 (Road Fountain overlooking the -5m Hostel decline — wider 15.5m ring!)
+        AddRing(roadBuilder, Roundabout2Pos, 13.5f, 29.0f, 32, yRoad);
         AddRing(curbBuilder, Roundabout2Pos, 12.6f, 13.7f, 32, yCurbTop);
         AddDisc(medianLawnBuilder, Roundabout2Pos, 12.7f, 28, yMedianGrass);
-        AddRing(lineBuilder, Roundabout2Pos, 19.8f, 20.2f, 32, yLine);
+        AddRing(lineBuilder, Roundabout2Pos, 21.1f, 21.5f, 32, yLine);
 
         CreateMeshGO("NH65_Highway", hwyBuilder.ToMesh("Woxsen_NH65"), _mats["Mat_HighwayAsphalt"], parent, true);
         CreateMeshGO("Woxsen_CampusRoads", roadBuilder.ToMesh("Woxsen_CampusRoads"), _mats["Mat_AsphaltRoad"], parent, true);
@@ -622,7 +662,7 @@ public static class BuildWoxsenCampus
             for (float d = 14f; d < segLen - 14f; d += spacing)
             {
                 Vector2 p = a + dir * d;
-                bool nearInter = _intersections.Any(inter => Vector2.Distance(p, inter) < 22f);
+                bool nearInter = _intersections.Any(inter => Vector2.Distance(p, inter) < 28f);
                 if (nearInter) continue;
                 medianOut.Add(new MedianSpot { Pos = p, YawDeg = yaw });
             }
@@ -666,19 +706,22 @@ public static class BuildWoxsenCampus
         // Pedestrian courtyard walkways linking Admin -> VGC Library -> Ink & Water -> Kiran Bedi Hall
         AddRect(plazaBuilder, V(118f, -110f), new Vector2(130f, 12f), 0.07f, 0f);
         AddRect(plazaBuilder, V(172f, -110f), new Vector2(14f, 68f), 0.07f, 0f);
-        // Courtyard walkway linking 15F Hostels <-> 3F Oval <-> Turfs
-        AddRect(plazaBuilder, V(-16f, -458f), new Vector2(18f, 92f), 0.07f, 0f);
+        // Courtyard walkway on the -5m East Hostel terrace connecting the 15F Towers cleanly!
+        var hostelWalk = new MeshBuilder();
+        AddRect(hostelWalk, V(28f, -382f), new Vector2(16f, 130f), -4.92f, 0f);
+        CreateMeshGO("Campus_HostelWalkway", hostelWalk.ToMesh("Woxsen_HostelWalkway"), _mats["Mat_RawConcrete"], terrainParent, true);
+        // Walkway linking 3F Oval <-> Turfs (on Y=0 sports terrace)
         AddRect(plazaBuilder, V(-56f, -526f), new Vector2(60f, 12f), 0.07f, 0f);
         CreateMeshGO("Campus_ArrivalPromenade", plazaBuilder.ToMesh("Woxsen_Promenades"), _mats["Mat_RawConcrete"], terrainParent, true);
         CreateMeshGO("Campus_PromenadeBands", plazaAccent.ToMesh("Woxsen_PromenadeBands"), _mats["Mat_DarkConcrete"], terrainParent, false);
 
-        // Street-level zebra crosswalks & parking lot bays
+        // Street-level zebra crosswalks & parking lot bays (widened for multiplayer roads!)
         var detailLines = new MeshBuilder();
-        AddCrosswalk(detailLines, V(26f, -55f), 90f, 16f, 4.5f, 0.21f);
-        AddCrosswalk(detailLines, V(34f, -142f), 0f, 16f, 4.5f, 0.21f);
-        AddCrosswalk(detailLines, V(-48f, -338f), 12f, 16f, 4.5f, 0.21f);
-        AddCrosswalk(detailLines, V(-72f, -448f), 14f, 16f, 4.5f, 0.21f);
-        AddCrosswalk(detailLines, V(72f, 138f), 26f, 30f, 5.0f, 0.21f);
+        AddCrosswalk(detailLines, V(26f, -55f), 90f, 21f, 4.5f, 0.21f);
+        AddCrosswalk(detailLines, V(34f, -142f), 0f, 21f, 4.5f, 0.21f);
+        AddCrosswalk(detailLines, V(-48f, -338f), 12f, 21f, 4.5f, 0.21f);
+        AddCrosswalk(detailLines, V(-72f, -448f), 14f, 21f, 4.5f, 0.21f);
+        AddCrosswalk(detailLines, V(72f, 138f), -26f, 34f, 5.0f, 0.21f);
         // Parking stall bays beside Main Gate & Academic West Quad
         for (int s = 0; s < 8; s++)
             AddRect(detailLines, V(128f + s * 3.8f, 142f), new Vector2(0.28f, 7.2f), 0.16f, 26f);
@@ -811,23 +854,23 @@ public static class BuildWoxsenCampus
             PlaceFbx("Woxsen_PlanterBench", $"PromenadeBenchR_{i}", V(106f, z), -90f, academic, true);
         }
 
-        // Vithal Gandhi Centre (Library) + Ink & Water + Kiran Bedi Hall (with rotunda!)
+        // Vithal Gandhi Centre (Library) + Ink & Water + Kiran Bedi Hall (shifted slightly east for widened boulevard!)
         PlaceFbx("Woxsen_Library_VGC", "VithalGandhiCentre_Library", V(116f, -128f), 0f, academic, true);
         PlaceFbx("Woxsen_InkAndWater", "Ink_And_Water", V(176f, -138f), 0f, academic, true);
-        PlaceFbx("Woxsen_KiranBediHall", "KiranBediHall", V(238f, -94f), -90f, academic, true);
+        PlaceFbx("Woxsen_KiranBediHall", "KiranBediHall", V(244f, -94f), -90f, academic, true);
 
-        // West Cluster: Blue Embers poolside cafe + 3 Mid-Rise (6F) Hostels
-        PlaceFbx("Woxsen_BlueEmbers", "BlueEmbers_Poolside", V(-138f, -366f), 90f, hostels, true);
-        PlaceFbx("Woxsen_HostelMidRise", "Hostel_West_North", V(-190f, -330f), 0f, hostels, true);
-        PlaceFbx("Woxsen_HostelMidRise", "Hostel_West_Mid", V(-190f, -396f), 180f, hostels, true);
-        PlaceFbx("Woxsen_HostelMidRise", "Hostel_West_South", V(-134f, -430f), 0f, hostels, true);
+        // West Cluster: Blue Embers poolside cafe + 3 Mid-Rise (6F) Hostels (set back on -5.0m terrace!)
+        PlaceFbx("Woxsen_BlueEmbers", "BlueEmbers_Poolside", V(-148f, -366f), 90f, hostels, true);
+        PlaceFbx("Woxsen_HostelMidRise", "Hostel_West_North", V(-200f, -330f), 0f, hostels, true);
+        PlaceFbx("Woxsen_HostelMidRise", "Hostel_West_Mid", V(-200f, -396f), 180f, hostels, true);
+        PlaceFbx("Woxsen_HostelMidRise", "Hostel_West_South", V(-144f, -422f), 0f, hostels, true);
 
-        // East Cluster: FIVE massive 15-Floor Staggered Twin-Wing Hostel Towers (~51m tall!)
-        PlaceFbx("Woxsen_HostelTower15F", "Hostel_East_Tower_1", V(-2f, -328f), 180f, hostels, true);
-        PlaceFbx("Woxsen_HostelTower15F", "Hostel_East_Tower_2", V(22f, -388f), 0f, hostels, true);
-        PlaceFbx("Woxsen_HostelTower15F", "Hostel_East_Tower_3", V(48f, -436f), 180f, hostels, true);
-        PlaceFbx("Woxsen_HostelTower15F", "Hostel_East_Tower_4", V(-6f, -448f), 0f, hostels, true);
-        PlaceFbx("Woxsen_HostelTower15F", "Hostel_East_Tower_5", V(72f, -478f), 180f, hostels, true);
+        // East Cluster: FIVE massive 15-Floor Staggered Twin-Wing Hostel Towers (~20m+ from road, seated at Y = -5.0m!)
+        PlaceFbx("Woxsen_HostelTower15F", "Hostel_East_Tower_1", V(14f, -328f), 180f, hostels, true);
+        PlaceFbx("Woxsen_HostelTower15F", "Hostel_East_Tower_2", V(34f, -386f), 0f, hostels, true);
+        PlaceFbx("Woxsen_HostelTower15F", "Hostel_East_Tower_3", V(56f, -434f), 180f, hostels, true);
+        PlaceFbx("Woxsen_HostelTower15F", "Hostel_East_Tower_4", V(12f, -424f), 0f, hostels, true);
+        PlaceFbx("Woxsen_HostelTower15F", "Hostel_East_Tower_5", V(76f, -436f), 180f, hostels, true);
 
         // 3-Floor The Oval (Cafe) — iconic Golden-Ratio hub
         PlaceFbx("Woxsen_OvalCafe", "TheOval_Cafe", OvalCenter, -12f, hostels, true);
@@ -1046,9 +1089,10 @@ public static class BuildWoxsenCampus
     {
         foreach (var r in _allRoadsForFlattening)
         {
-            float halfW = (r == Nh65Points) ? 18f : (r == EntranceAvenue ? 17f : 10f);
+            float halfW = (r == Nh65Points) ? 20f : (r == EntranceAvenue ? 20f : 13.5f);
             if (DistToPolyline(p, r) < halfW + clearance) return true;
         }
+        if (DistToPolyline(p, HostelEastSpur) < 9.5f + clearance) return true;
         return false;
     }
 
@@ -1132,21 +1176,30 @@ public static class BuildWoxsenCampus
         sun.shadowStrength = 0.82f;
         RenderSettings.sun = sun;
 
-        VolumeProfile profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumePath);
-        if (profile == null)
-        {
-            profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            AssetDatabase.CreateAsset(profile, VolumePath);
-        }
-        profile.components.Clear();
-        profile.Add<Tonemapping>(true).mode.Override(TonemappingMode.ACES);
+        // Recreate clean VolumeProfile asset so all 4 overrides persist cleanly as sub-assets!
+        if (AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumePath) != null)
+            AssetDatabase.DeleteAsset(VolumePath);
+        VolumeProfile profile = ScriptableObject.CreateInstance<VolumeProfile>();
+        AssetDatabase.CreateAsset(profile, VolumePath);
+
+        var tm = profile.Add<Tonemapping>(true);
+        tm.mode.Override(TonemappingMode.ACES);
+        AssetDatabase.AddObjectToAsset(tm, profile);
+
         var bloom = profile.Add<Bloom>(true);
         bloom.intensity.Override(0.25f);
         bloom.threshold.Override(1.1f);
-        profile.Add<Vignette>(true).intensity.Override(0.18f);
+        AssetDatabase.AddObjectToAsset(bloom, profile);
+
+        var vig = profile.Add<Vignette>(true);
+        vig.intensity.Override(0.18f);
+        AssetDatabase.AddObjectToAsset(vig, profile);
+
         var ca = profile.Add<ColorAdjustments>(true);
         ca.saturation.Override(6f);
         ca.contrast.Override(6f);
+        AssetDatabase.AddObjectToAsset(ca, profile);
+
         EditorUtility.SetDirty(profile);
 
         var volGO = new GameObject("Global_Volume");
@@ -1244,6 +1297,50 @@ public static class BuildWoxsenCampus
         }
         res.Add(pts[pts.Length - 1]);
         return res;
+    }
+
+    private static void AddTerrainDrapedRibbon(MeshBuilder mb, Vector2[] pts, float width, float yOffset, float step)
+    {
+        var samples = SamplePolyline(pts, step);
+        float hw = width * 0.5f;
+        for (int i = 0; i < samples.Count - 1; i++)
+        {
+            Vector2 a = samples[i], b = samples[i + 1];
+            Vector2 dir = (b - a).normalized;
+            Vector2 perp = new Vector2(-dir.y, dir.x) * hw;
+            Vector3 aL = new Vector3(a.x - perp.x, GetTerrainHeight(a.x - perp.x, a.y - perp.y) + yOffset, a.y - perp.y);
+            Vector3 aR = new Vector3(a.x + perp.x, GetTerrainHeight(a.x + perp.x, a.y + perp.y) + yOffset, a.y + perp.y);
+            Vector3 bL = new Vector3(b.x - perp.x, GetTerrainHeight(b.x - perp.x, b.y - perp.y) + yOffset, b.y - perp.y);
+            Vector3 bR = new Vector3(b.x + perp.x, GetTerrainHeight(b.x + perp.x, b.y + perp.y) + yOffset, b.y + perp.y);
+            mb.AddQuad(aL, aR, bR, bL);
+        }
+    }
+
+    private static void AddTerrainDrapedDashedLine(MeshBuilder mb, Vector2[] pts, float width, float yOffset, float dashLen, float gapLen, float step)
+    {
+        float hw = width * 0.5f;
+        for (int i = 0; i < pts.Length - 1; i++)
+        {
+            Vector2 a = pts[i], b = pts[i + 1];
+            float len = Vector2.Distance(a, b);
+            Vector2 dir = (b - a).normalized;
+            Vector2 perp = new Vector2(-dir.y, dir.x) * hw;
+            for (float d = 0f; d < len; d += dashLen + gapLen)
+            {
+                float end = Mathf.Min(len, d + dashLen);
+                int sub = Mathf.Max(1, Mathf.CeilToInt((end - d) / step));
+                for (int k = 0; k < sub; k++)
+                {
+                    Vector2 p0 = a + dir * Mathf.Lerp(d, end, (float)k / sub);
+                    Vector2 p1 = a + dir * Mathf.Lerp(d, end, (float)(k + 1) / sub);
+                    Vector3 aL = new Vector3(p0.x - perp.x, GetTerrainHeight(p0.x - perp.x, p0.y - perp.y) + yOffset, p0.y - perp.y);
+                    Vector3 aR = new Vector3(p0.x + perp.x, GetTerrainHeight(p0.x + perp.x, p0.y + perp.y) + yOffset, p0.y + perp.y);
+                    Vector3 bL = new Vector3(p1.x - perp.x, GetTerrainHeight(p1.x - perp.x, p1.y - perp.y) + yOffset, p1.y - perp.y);
+                    Vector3 bR = new Vector3(p1.x + perp.x, GetTerrainHeight(p1.x + perp.x, p1.y + perp.y) + yOffset, p1.y + perp.y);
+                    mb.AddQuad(aL, aR, bR, bL);
+                }
+            }
+        }
     }
 
     private static void AddRibbon(MeshBuilder mb, Vector2[] pts, float width, float y, float step)

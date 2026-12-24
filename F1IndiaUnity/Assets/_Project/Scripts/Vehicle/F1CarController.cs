@@ -225,7 +225,7 @@ namespace F1India.Vehicle
             else if (kb.digit2Key.wasPressedThisFrame)
                 WarpTo(new Vector3(95f, 0.9f, -72f), 90f, "ADMIN & SUNKEN AMPHITHEATER");
             else if (kb.digit3Key.wasPressedThisFrame)
-                WarpTo(new Vector3(-78f, 0.9f, -508f), 192f, "15F HOSTELS & 3F OVAL");
+                WarpTo(new Vector3(-52f, 0.9f, -535f), 90f, "HOSTEL DECLINE & 15F TOWERS");
             else if (kb.digit4Key.wasPressedThisFrame)
                 WarpTo(new Vector3(235f, 0.9f, 250f), 103f, "NH-65 -> HYDERABAD");
         }

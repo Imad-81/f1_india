@@ -78,11 +78,22 @@ public static class VerifyWoxsen
     {
         var cam = Camera.main;
         if (cam == null) return "No Main Camera";
+        var brain = cam.GetComponent<Unity.Cinemachine.CinemachineBrain>();
+        if (brain != null) brain.enabled = false;
         cam.transform.position = new Vector3(px, py, pz);
         cam.transform.LookAt(new Vector3(tx, ty, tz));
         cam.fieldOfView = fov;
         cam.nearClipPlane = 0.5f;
-        cam.farClipPlane = 2600f;
+        cam.farClipPlane = 3800f;
         return $"cam -> pos({px},{py},{pz}) look({tx},{ty},{tz}) fov={fov}";
+    }
+
+    public static string EnableBrain(bool enabled)
+    {
+        var cam = Camera.main;
+        if (cam == null) return "No Main Camera";
+        var brain = cam.GetComponent<Unity.Cinemachine.CinemachineBrain>();
+        if (brain != null) brain.enabled = enabled;
+        return $"Brain enabled={enabled}";
     }
 }

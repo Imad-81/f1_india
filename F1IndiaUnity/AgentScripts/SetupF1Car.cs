@@ -38,12 +38,12 @@ public static class SetupF1Car
         }
 
         // Compute exact asphalt lane center on Entrance Parkway just south of Main Gate!
-        // EntranceAvenue goes from (146.45, 287.1) -> (17.4, 33.35); median half=6.75m, lane half=4.25m => offset 11.0m
+        // EntranceAvenue goes from (146.45, 287.1) -> (17.4, 33.35); median half=6.5m, lane half=5.25m => offset 11.75m
         Vector2 startP = new Vector2(101f * 1.45f, 198f * 1.45f);
         Vector2 endP = new Vector2(12f * 1.45f, 23f * 1.45f);
         Vector2 dir = (endP - startP).normalized;
         Vector2 perp = new Vector2(-dir.y, dir.x); // left side of SSW direction (east carriageway)
-        Vector2 spawnXZ = Vector2.Lerp(startP, endP, 0.25f) + perp * 11.0f;
+        Vector2 spawnXZ = Vector2.Lerp(startP, endP, 0.25f) + perp * 11.75f;
         float spawnYaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
 
         // Instantiate prefab into scene
