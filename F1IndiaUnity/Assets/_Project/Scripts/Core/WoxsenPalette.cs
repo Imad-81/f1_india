@@ -62,8 +62,23 @@ namespace F1India.Core
         public static readonly Color SkyHorizon      = Hex("#DFCBB3");
         public static readonly Color ShadowAmbient   = Hex("#5A6D82");
         public static readonly Color GroundBounce    = Hex("#6E5844");
-        public static readonly Color FogTint         = Hex("#D7CCB8");
-        public static readonly Color EmissiveWarm    = Hex("#FFE3A3");
+        public static readonly Color FogTint           = Hex("#D7CCB8");
+        public static readonly Color EmissiveWarm      = Hex("#FFE3A3");
+
+        // F1 car, VFX & broadcast HUD
+        public static readonly Color TireRubber        = Hex("#1D2024");
+        public static readonly Color CarbonFiber       = Hex("#24282E");
+        public static readonly Color AlloyRim          = Hex("#B8BFC6");
+        public static readonly Color BrakeGlow         = Hex("#FF4E2A");
+        public static readonly Color DrsFlame          = Hex("#42C6FF");
+        public static readonly Color HudBg             = Hex("#12161C");
+        public static readonly Color HudBorder         = Hex("#2E3642");
+        public static readonly Color RpmGreen          = Hex("#4FD17B");
+        public static readonly Color RpmAmber          = Hex("#F2B134");
+        public static readonly Color RpmRed            = Hex("#E64552");
+        public static readonly Color DustOchre         = Hex("#C49666");
+        public static readonly Color SkidSmoke         = Hex("#D8D5CC");
+        public static readonly Color SparkGold         = Hex("#FFD56B");
 
         private static Color Hex(string hex)
         {
