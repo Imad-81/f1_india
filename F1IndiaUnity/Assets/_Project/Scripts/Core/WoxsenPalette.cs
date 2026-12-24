@@ -45,6 +45,10 @@ namespace F1India.Core
         public static readonly Color CourtGreen        = Hex("#3D6E59");
         public static readonly Color TrackTerracotta   = Hex("#B55842");
         public static readonly Color WaterTurquoise    = Hex("#4C96A8");
+        public static readonly Color WaterDeepTeal     = Hex("#1A596E");
+        public static readonly Color CausticGlow       = Hex("#D8FFF6");
+        public static readonly Color FresnelSkyRim     = Hex("#A6D5F7");
+        public static readonly Color FresnelWarmRim    = Hex("#FFE6B3");
 
         // Foliage & rocks
         public static readonly Color FoliageDark       = Hex("#3E5C38");
@@ -55,6 +59,9 @@ namespace F1India.Core
         public static readonly Color GraniteRock       = Hex("#7D7971");
         public static readonly Color FlagSaffron       = Hex("#E07A2F");
         public static readonly Color SculptureLime     = Hex("#4F9A3C");
+        public static readonly Color SssFoliageTint    = Hex("#A9D656");
+        public static readonly Color SssPetalTint      = Hex("#FF7EA5");
+        public static readonly Color SssFabricTint     = Hex("#FFBE6B");
 
         // Lighting & atmosphere
         public static readonly Color SunKey          = Hex("#FFF0D6");

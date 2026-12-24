@@ -19,6 +19,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Mat_HedgeLush
     second: {fileID: 2100000, guid: 56039f11385c748ab9c52e0683ea8371, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Leaf_Cypress
+    second: {fileID: 2100000, guid: 9bcf3ccd488a142d0b3fe9c8a6c55626, type: 2}
   materials:
     materialImportMode: 1
     materialName: 0

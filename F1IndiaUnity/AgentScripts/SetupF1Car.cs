@@ -153,19 +153,53 @@ public static class SetupF1Car
     private static Dictionary<string, Material> EnsureCarMaterials()
     {
         const string texDir = "Assets/_Project/Art/GeneratedTextures";
+        const string realDir = "Assets/_Project/Art/Textures/Realistic";
         var dict = new Dictionary<string, Material>();
         Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
 
-        void ApplyPbrSet(Material m, string baseName, float bumpScale, float aoStrength, float tile)
+        void ConfigTex(string path, TextureImporterType type, bool srgb, TextureWrapMode wrap, int maxSize = 1024)
         {
-            var alb = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texDir}/{baseName}_Albedo.png");
-            var nrm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texDir}/{baseName}_Normal.png");
-            var rgh = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texDir}/{baseName}_Roughness.png");
-            var ao  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texDir}/{baseName}_AO.png");
+            var imp = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (imp == null) return;
+            imp.textureType = type;
+            if (type == TextureImporterType.Default) imp.sRGBTexture = srgb;
+            imp.alphaSource = path.EndsWith("MetallicGloss.png") || path.EndsWith("Roughness.png")
+                ? TextureImporterAlphaSource.FromInput
+                : TextureImporterAlphaSource.None;
+            imp.alphaIsTransparency = false;
+            imp.wrapMode = wrap;
+            imp.filterMode = FilterMode.Trilinear;
+            imp.anisoLevel = 4;
+            imp.maxTextureSize = maxSize;
+            imp.mipmapEnabled = true;
+            imp.crunchedCompression = true;
+            imp.compressionQuality = 75;
+            imp.SaveAndReimport();
+        }
+
+        void ApplyPbrSet(Material m, string dir, string baseName, string rghSuffix, float bumpScale, float aoStrength, float tile, TextureWrapMode wrap = TextureWrapMode.Repeat)
+        {
+            string albPath = $"{dir}/{baseName}_Albedo.png";
+            string nrmPath = $"{dir}/{baseName}_Normal.png";
+            string rghPath = $"{dir}/{baseName}_{rghSuffix}.png";
+            string aoPath  = $"{dir}/{baseName}_AO.png";
+            ConfigTex(albPath, TextureImporterType.Default,   true,  wrap, 1024);
+            ConfigTex(nrmPath, TextureImporterType.NormalMap, false, wrap, 1024);
+            ConfigTex(rghPath, TextureImporterType.Default,   false, wrap, 512);
+            ConfigTex(aoPath,  TextureImporterType.Default,   false, wrap, 512);
+
+            var alb = AssetDatabase.LoadAssetAtPath<Texture2D>(albPath);
+            var nrm = AssetDatabase.LoadAssetAtPath<Texture2D>(nrmPath);
+            var rgh = AssetDatabase.LoadAssetAtPath<Texture2D>(rghPath);
+            var ao  = AssetDatabase.LoadAssetAtPath<Texture2D>(aoPath);
             Vector2 sc = Vector2.one * tile;
 
             if (alb != null) { m.SetTexture("_BaseMap", alb); m.SetTextureScale("_BaseMap", sc); }
+            else m.SetTexture("_BaseMap", null);
+
             if (nrm != null) { m.EnableKeyword("_NORMALMAP"); m.SetTexture("_BumpMap", nrm); m.SetFloat("_BumpScale", bumpScale); m.SetTextureScale("_BumpMap", sc); }
+            else { m.DisableKeyword("_NORMALMAP"); m.SetTexture("_BumpMap", null); }
+
             if (rgh != null)
             {
                 m.EnableKeyword("_METALLICSPECGLOSSMAP");
@@ -174,11 +208,16 @@ public static class SetupF1Car
                 if (m.HasProperty("_SmoothnessTextureChannel")) m.SetFloat("_SmoothnessTextureChannel", 0f);
                 m.SetFloat("_Smoothness", 1.0f);
             }
+            else { m.DisableKeyword("_METALLICSPECGLOSSMAP"); m.SetTexture("_MetallicGlossMap", null); }
+
             if (ao != null) { m.EnableKeyword("_OCCLUSIONMAP"); m.SetTexture("_OcclusionMap", ao); m.SetFloat("_OcclusionStrength", aoStrength); m.SetTextureScale("_OcclusionMap", sc); }
+            else { m.DisableKeyword("_OCCLUSIONMAP"); m.SetTexture("_OcclusionMap", null); }
         }
 
         void Ensure(string name, Color col, float smooth, float metal, Color? em = null,
-                    string pbrBase = null, float bumpScale = 0.45f, float aoStrength = 0.8f, float tile = 1.5f)
+                    string pbrDir = null, string pbrBase = null, string rghSuffix = "Roughness",
+                    float bumpScale = 0.45f, float aoStrength = 0.8f, float tile = 1.5f,
+                    TextureWrapMode wrap = TextureWrapMode.Repeat, bool clearCoat = false)
         {
             string path = $"{MatDir}/{name}.mat";
             Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -195,26 +234,105 @@ public static class SetupF1Car
             m.enableInstancing = true;
 
             if (!string.IsNullOrEmpty(pbrBase))
-                ApplyPbrSet(m, pbrBase, bumpScale, aoStrength, tile);
+                ApplyPbrSet(m, pbrDir, pbrBase, rghSuffix, bumpScale, aoStrength, tile, wrap);
+            else
+            {
+                m.SetTexture("_BaseMap", null);
+                m.DisableKeyword("_NORMALMAP"); m.SetTexture("_BumpMap", null);
+                m.DisableKeyword("_METALLICSPECGLOSSMAP"); m.SetTexture("_MetallicGlossMap", null);
+                m.DisableKeyword("_OCCLUSIONMAP"); m.SetTexture("_OcclusionMap", null);
+            }
+
+            if (clearCoat)
+            {
+                m.EnableKeyword("_CLEARCOAT");
+                m.SetFloat("_ClearCoat", 1f);
+                m.SetFloat("_ClearCoatMask", 0.92f);
+                m.SetFloat("_ClearCoatSmoothness", 0.96f);
+            }
+            else
+            {
+                m.DisableKeyword("_CLEARCOAT");
+                m.SetFloat("_ClearCoat", 0f);
+                m.SetFloat("_ClearCoatMask", 0f);
+            }
 
             if (em.HasValue)
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", em.Value * 3.0f);
+                m.SetColor("_EmissionColor", em.Value * 3.2f);
             }
             else m.DisableKeyword("_EMISSION");
             EditorUtility.SetDirty(m);
             dict[name] = m;
         }
 
-        Ensure("Mat_WoxsenCoral",   WoxsenPalette.WoxsenCoral,   0.66f, 0.22f);
-        Ensure("Mat_GoalWhite",     WoxsenPalette.GoalWhite,     0.64f, 0.10f);
-        Ensure("Mat_CarbonFiber",   WoxsenPalette.CarbonFiber,   0.46f, 0.25f, null, "Tex_CarbonWeave",  0.55f, 0.85f, 2.0f);
-        Ensure("Mat_TireRubber",    WoxsenPalette.TireRubber,    0.10f, 0.0f,  null, "Tex_TireTread",    0.60f, 0.85f, 1.5f);
-        Ensure("Mat_AlloyRim",      WoxsenPalette.AlloyRim,      0.72f, 0.80f, null, "Tex_BrushedMetal", 0.35f, 0.75f, 1.5f);
-        Ensure("Mat_SteelCharcoal", WoxsenPalette.SteelCharcoal, 0.50f, 0.72f, null, "Tex_BrushedMetal", 0.35f, 0.75f, 1.5f);
-        Ensure("Mat_GlazingTeal",   WoxsenPalette.GlazingTeal,   0.88f, 0.30f);
-        Ensure("Mat_BrakeGlow",     WoxsenPalette.BrakeGlow,     0.60f, 0f, WoxsenPalette.BrakeGlow);
+        // Automotive clear-coat racing livery finishes
+        Ensure("Mat_WoxsenCoral",   new Color(0.86f, 0.16f, 0.22f), 0.78f, 0.38f, null, null, null, "Roughness", 0f, 0f, 1f, TextureWrapMode.Repeat, clearCoat: true);
+        Ensure("Mat_GoalWhite",     new Color(0.95f, 0.94f, 0.92f), 0.76f, 0.14f, null, null, null, "Roughness", 0f, 0f, 1f, TextureWrapMode.Repeat, clearCoat: true);
+
+        // Realistic F1 twill carbon fiber, tires, forged rims & cross-drilled brake discs
+        Ensure("Mat_CarbonFiber",   new Color(0.55f, 0.56f, 0.58f), 0.36f, 0.18f, null, realDir, "Tex_F1_Carbon", "MetallicGloss", 0.65f, 0.85f, 3.2f, TextureWrapMode.Repeat, clearCoat: false);
+        // Clamp carbon smoothness so undertray floor never washes out bright pink in sunlight
+        if (dict.TryGetValue("Mat_CarbonFiber", out Material cfMat))
+        {
+            cfMat.SetFloat("_Smoothness", 0.52f);
+            EditorUtility.SetDirty(cfMat);
+        }
+        Ensure("Mat_TireRubber",    new Color(0.11f, 0.115f, 0.125f), 0.14f, 0.0f, null, texDir, "Tex_TireTread", "Roughness", 0.55f, 0.85f, 1.8f, TextureWrapMode.Repeat, clearCoat: false);
+        Ensure("Mat_TireSidewall",  Color.white, 0.18f, 0.0f,  null, realDir, "Tex_F1_TireSidewall", "MetallicGloss", 0.52f, 0.85f, 1.0f, TextureWrapMode.Clamp,  clearCoat: false);
+        Ensure("Mat_BrakeDisc",     Color.white, 0.68f, 0.86f, null, realDir, "Tex_F1_BrakeDisc",    "MetallicGloss", 0.70f, 0.85f, 1.0f, TextureWrapMode.Clamp,  clearCoat: false);
+        Ensure("Mat_AlloyRim",      new Color(0.76f, 0.79f, 0.82f), 0.82f, 0.88f, null, texDir, "Tex_BrushedMetal", "Roughness", 0.35f, 0.75f, 1.6f, TextureWrapMode.Repeat, clearCoat: false);
+        Ensure("Mat_SteelCharcoal", new Color(0.20f, 0.22f, 0.25f), 0.56f, 0.78f, null, texDir, "Tex_BrushedMetal", "Roughness", 0.35f, 0.75f, 1.6f, TextureWrapMode.Repeat, clearCoat: false);
+        Ensure("Mat_GlazingTeal",   new Color(0.16f, 0.38f, 0.48f), 0.96f, 0.88f, null, null, null, "Roughness", 0f, 0f, 1f, TextureWrapMode.Repeat, clearCoat: true);
+        Ensure("Mat_BrakeGlow",     WoxsenPalette.BrakeGlow, 0.60f, 0f, WoxsenPalette.BrakeGlow);
+
+        // Apply crisp aerodynamic Fresnel rim lighting across WoxsenF1Car livery, carbon, rims & visor
+        Shader fresnelShader = Shader.Find("Woxsen/FresnelLit");
+        if (fresnelShader != null)
+        {
+            void EnableFresnel(string matName, Color rimCol, float power, float strength)
+            {
+                if (!dict.TryGetValue(matName, out Material m) || m == null) return;
+                var baseCol = m.GetColor("_BaseColor");
+                var baseMap = m.GetTexture("_BaseMap");
+                var baseSc = m.GetTextureScale("_BaseMap");
+                var nrmMap = m.GetTexture("_BumpMap");
+                float bumpSc = m.GetFloat("_BumpScale");
+                var mgMap = m.GetTexture("_MetallicGlossMap");
+                float smooth = m.GetFloat("_Smoothness");
+                float metal = m.GetFloat("_Metallic");
+                var occMap = m.GetTexture("_OcclusionMap");
+                float occStr = m.GetFloat("_OcclusionStrength");
+
+                m.shader = fresnelShader;
+                m.enableInstancing = true;
+                m.SetColor("_BaseColor", baseCol);
+                m.SetTexture("_BaseMap", baseMap);
+                m.SetTextureScale("_BaseMap", baseSc);
+                m.SetFloat("_Metallic", metal);
+                m.SetFloat("_Smoothness", smooth);
+
+                if (nrmMap != null) { m.EnableKeyword("_NORMALMAP"); m.SetTexture("_BumpMap", nrmMap); m.SetFloat("_BumpScale", bumpSc); }
+                else m.DisableKeyword("_NORMALMAP");
+                if (mgMap != null) { m.EnableKeyword("_METALLICSPECGLOSSMAP"); m.SetTexture("_MetallicGlossMap", mgMap); }
+                else m.DisableKeyword("_METALLICSPECGLOSSMAP");
+                if (occMap != null) { m.EnableKeyword("_OCCLUSIONMAP"); m.SetTexture("_OcclusionMap", occMap); m.SetFloat("_OcclusionStrength", occStr); }
+                else m.DisableKeyword("_OCCLUSIONMAP");
+
+                m.SetColor("_FresnelColor", rimCol);
+                m.SetFloat("_FresnelPower", power);
+                m.SetFloat("_FresnelStrength", strength);
+                EditorUtility.SetDirty(m);
+            }
+
+            EnableFresnel("Mat_WoxsenCoral",   WoxsenPalette.FresnelWarmRim, 3.0f, 0.62f);
+            EnableFresnel("Mat_CarbonFiber",   WoxsenPalette.FresnelSkyRim,  3.4f, 0.45f);
+            EnableFresnel("Mat_AlloyRim",      WoxsenPalette.FresnelSkyRim,  3.2f, 0.55f);
+            EnableFresnel("Mat_SteelCharcoal", WoxsenPalette.FresnelSkyRim,  3.5f, 0.45f);
+            EnableFresnel("Mat_GoalWhite",     WoxsenPalette.FresnelSkyRim,  3.4f, 0.42f);
+            EnableFresnel("Mat_GlazingTeal",   WoxsenPalette.FresnelSkyRim,  2.6f, 0.80f);
+        }
 
         AssetDatabase.SaveAssets();
         return dict;

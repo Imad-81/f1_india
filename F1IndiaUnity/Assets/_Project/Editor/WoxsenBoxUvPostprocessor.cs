@@ -32,6 +32,15 @@ namespace F1India.Editor
                 if (mesh == null) continue;
 
                 Vector3[] verts = mesh.vertices;
+                bool hasAuthoredUvs = mesh.uv != null && mesh.uv.Length == verts.Length;
+
+                if (hasAuthoredUvs)
+                {
+                    if (mesh.tangents == null || mesh.tangents.Length != verts.Length)
+                        mesh.RecalculateTangents();
+                    continue;
+                }
+
                 Vector3[] norms = mesh.normals;
                 if (norms == null || norms.Length != verts.Length)
                 {

@@ -12,6 +12,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_BrakeDisc
+    second: {fileID: 2100000, guid: 476d020ea39ed4f50833fce07628849c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_BrakeGlow
     second: {fileID: 2100000, guid: 0a4a3bd0b18c04114b190b20bd8a727f, type: 2}
   - first:
@@ -34,6 +39,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Mat_SteelCharcoal
     second: {fileID: 2100000, guid: e04a968080e514c138f4573ad6c5282b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_TireRubber
+    second: {fileID: 2100000, guid: b4887f526e3de488db1febfd058f2c97, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

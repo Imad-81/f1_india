@@ -19,6 +19,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Mat_FoliageMid
     second: {fileID: 2100000, guid: 43d31b30cc6b940f8b1933e25e31acc1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Leaf_Broadleaf
+    second: {fileID: 2100000, guid: 6761b589dd5dd464b9c4ce4b2a1b7b86, type: 2}
   materials:
     materialImportMode: 1
     materialName: 0

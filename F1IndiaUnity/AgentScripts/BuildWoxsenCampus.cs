@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using F1India.Core;
+using F1India.Rendering;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -491,20 +492,62 @@ public static class BuildWoxsenCampus
             Occlusion = AssetDatabase.LoadAssetAtPath<Texture2D>(aoPath),
         };
     }
+
+    private static void ConfigureTexImp(string path, TextureImporterType type, bool srgb, bool keepAlpha,
+                                        bool alphaIsTrans, TextureWrapMode wrap, int maxSize = 1024, float mipBias = 0f)
+    {
+        var imp = AssetImporter.GetAtPath(path) as TextureImporter;
+        if (imp == null) return;
+        imp.textureType = type;
+        if (type == TextureImporterType.Default) imp.sRGBTexture = srgb;
+        imp.alphaSource = keepAlpha ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None;
+        imp.alphaIsTransparency = alphaIsTrans;
+        imp.wrapMode = wrap;
+        imp.filterMode = FilterMode.Trilinear;
+        imp.anisoLevel = 4;
+        imp.maxTextureSize = maxSize;
+        imp.mipMapBias = mipBias;
+        imp.mipmapEnabled = true;
+        imp.crunchedCompression = true;
+        imp.compressionQuality = 65;
+        imp.SaveAndReimport();
+    }
+
+    private static PbrTexSet LoadExistingPbrSet(string dir, string baseName, string rghSuffix = "Roughness", int maxSize = 1024, TextureWrapMode wrap = TextureWrapMode.Repeat)
+    {
+        string albPath = $"{dir}/{baseName}_Albedo.png";
+        string nrmPath = $"{dir}/{baseName}_Normal.png";
+        string rghPath = $"{dir}/{baseName}_{rghSuffix}.png";
+        string aoPath  = $"{dir}/{baseName}_AO.png";
+        ConfigureTexImp(albPath, TextureImporterType.Default,   true,  false, false, wrap, maxSize);
+        ConfigureTexImp(nrmPath, TextureImporterType.NormalMap, false, false, false, wrap, maxSize);
+        ConfigureTexImp(rghPath, TextureImporterType.Default,   false, true,  false, wrap, maxSize);
+        ConfigureTexImp(aoPath,  TextureImporterType.Default,   false, false, false, wrap, maxSize);
+        return new PbrTexSet
+        {
+            Albedo = AssetDatabase.LoadAssetAtPath<Texture2D>(albPath),
+            Normal = AssetDatabase.LoadAssetAtPath<Texture2D>(nrmPath),
+            MetallicGloss = AssetDatabase.LoadAssetAtPath<Texture2D>(rghPath),
+            Occlusion = AssetDatabase.LoadAssetAtPath<Texture2D>(aoPath),
+        };
+    }
     #endregion
 
     private static Dictionary<string, Material> BuildAllMaterials()
     {
+        const string realTexDir = "Assets/_Project/Art/Textures/Realistic";
         var dict = new Dictionary<string, Material>();
         Shader urpLit = Shader.Find("Universal Render Pipeline/Lit")
                         ?? throw new InvalidOperationException("URP/Lit shader not found.");
 
-        // Generate 10 full 4-map PBR surface kits (Albedo + Normal + Metallic/Roughness + Cavity AO)
-        var tAsphalt = BuildSeamlessPbrSet("Tex_Asphalt", 512,
-            (u, v) => 0.45f * (1f - PeriodicWorley(u, v, 44, 101))
-                    + 0.35f * PeriodicFbm(u, v, 24, 4, 109)
-                    + 0.20f * PeriodicFbm(u, v, 4, 2, 127),
-            0.80f, 1.00f, 3.2f, 0.56f, 0.92f, 0.0f, 0.42f, true);
+        // Use downloaded Poly Haven CC0 textures for Asphalt, GrassTurf & Bark (never overwrite!)
+        var tAsphalt = File.Exists(Path.Combine(Directory.GetCurrentDirectory(), $"{TexDir}/Tex_Asphalt_Albedo.png"))
+            ? LoadExistingPbrSet(TexDir, "Tex_Asphalt", "Roughness", 1024)
+            : BuildSeamlessPbrSet("Tex_Asphalt", 512,
+                (u, v) => 0.45f * (1f - PeriodicWorley(u, v, 44, 101))
+                        + 0.35f * PeriodicFbm(u, v, 24, 4, 109)
+                        + 0.20f * PeriodicFbm(u, v, 4, 2, 127),
+                0.80f, 1.00f, 3.2f, 0.56f, 0.92f, 0.0f, 0.42f, true);
 
         var tConcrete = BuildSeamlessPbrSet("Tex_Concrete", 512,
             (u, v) => 0.50f * PeriodicFbm(u, v, 6, 4, 211)
@@ -519,11 +562,13 @@ public static class BuildWoxsenCampus
                     + 0.18f * PeriodicFbm(u, v, 32, 2, 331),
             0.83f, 1.00f, 3.2f, 0.78f, 0.97f, 0.0f, 0.40f, true);
 
-        var tGrass = BuildSeamlessPbrSet("Tex_GrassTurf", 256,
-            (u, v) => 0.55f * PeriodicFbm(u, v, 18, 4, 401)
-                    + 0.25f * PeriodicFbm(u, v, 5, 2, 419)
-                    + 0.20f * (1f - PeriodicWorley(u, v, 30, 431)),
-            0.86f, 1.00f, 2.2f, 0.72f, 0.95f, 0.0f, 0.48f, true);
+        var tGrass = File.Exists(Path.Combine(Directory.GetCurrentDirectory(), $"{TexDir}/Tex_GrassTurf_Albedo.png"))
+            ? LoadExistingPbrSet(TexDir, "Tex_GrassTurf", "Roughness", 512)
+            : BuildSeamlessPbrSet("Tex_GrassTurf", 256,
+                (u, v) => 0.55f * PeriodicFbm(u, v, 18, 4, 401)
+                        + 0.25f * PeriodicFbm(u, v, 5, 2, 419)
+                        + 0.20f * (1f - PeriodicWorley(u, v, 30, 431)),
+                0.86f, 1.00f, 2.2f, 0.72f, 0.95f, 0.0f, 0.48f, true);
 
         var tTrack = BuildSeamlessPbrSet("Tex_TrackRubber", 256,
             (u, v) => 0.60f * (1f - PeriodicWorley(u, v, 36, 503))
@@ -535,12 +580,18 @@ public static class BuildWoxsenCampus
                     + 0.48f * PeriodicFbm(u, v, 10, 4, 613),
             0.80f, 1.00f, 2.8f, 0.66f, 0.94f, 0.0f, 0.38f, true);
 
-        var tBark = BuildSeamlessPbrSet("Tex_Bark", 256,
-            (u, v) => {
-                float r = 1f - Mathf.Abs(PeriodicValueNoiseAniso(u, v, 20, 6, 701) * 2f - 1f);
-                return 0.65f * r + 0.35f * PeriodicFbm(u, v, 8, 3, 719);
-            },
-            0.78f, 1.00f, 3.6f, 0.76f, 0.97f, 0.0f, 0.35f, true);
+        var tBark = File.Exists(Path.Combine(Directory.GetCurrentDirectory(), $"{TexDir}/Tex_Bark_Albedo.png"))
+            ? LoadExistingPbrSet(TexDir, "Tex_Bark", "Roughness", 512)
+            : BuildSeamlessPbrSet("Tex_Bark", 256,
+                (u, v) => {
+                    float r = 1f - Mathf.Abs(PeriodicValueNoiseAniso(u, v, 20, 6, 701) * 2f - 1f);
+                    return 0.65f * r + 0.35f * PeriodicFbm(u, v, 8, 3, 719);
+                },
+                0.78f, 1.00f, 3.6f, 0.76f, 0.97f, 0.0f, 0.35f, true);
+
+        var tPalmBark = File.Exists(Path.Combine(Directory.GetCurrentDirectory(), $"{realTexDir}/Tex_PalmBark_Albedo.png"))
+            ? LoadExistingPbrSet(realTexDir, "Tex_PalmBark", "MetallicGloss", 512)
+            : tBark;
 
         // Vehicle & architectural metal PBR sets (also loaded by SetupF1Car.cs!)
         var tMetal = BuildSeamlessPbrSet("Tex_BrushedMetal", 256,
@@ -646,11 +697,12 @@ public static class BuildWoxsenCampus
         Make("Mat_FoliageMid",        WoxsenPalette.FoliageMid,        0.14f, 0f,    null, tFoliage,  0.58f, 0.85f, 1.5f);
         Make("Mat_HedgeLush",         WoxsenPalette.HedgeLush,         0.10f, 0f,    null, tFoliage,  0.62f, 0.88f, 1.6f);
         Make("Mat_Bougainvillea",     WoxsenPalette.Bougainvillea,     0.22f, 0f,    null, tFoliage,  0.52f, 0.80f, 1.6f);
-        Make("Mat_BarkBrown",         WoxsenPalette.BarkBrown,         0.10f, 0f,    null, tBark,     0.70f, 0.90f, 1.4f);
+        Make("Mat_BarkBrown",         Color.white,                       0.12f, 0f,    null, tBark,     0.95f, 0.92f, 1.0f);
+        Make("Mat_PalmBark",          Color.white,                       0.14f, 0f,    null, tPalmBark, 0.95f, 0.90f, 1.0f);
         Make("Mat_FlagSaffron",       WoxsenPalette.FlagSaffron,       0.32f);
         Make("Mat_SculptureLime",     WoxsenPalette.SculptureLime,     0.42f);
-        Make("Mat_AsphaltRoad",       WoxsenPalette.AsphaltRoad,       0.16f, 0f,    null, tAsphalt,  0.65f, 0.82f, 1.2f);
-        Make("Mat_HighwayAsphalt",    WoxsenPalette.HighwayAsphalt,    0.18f, 0f,    null, tAsphalt,  0.65f, 0.82f, 1.2f);
+        Make("Mat_AsphaltRoad",       new Color(0.58f, 0.59f, 0.61f),    0.20f, 0f,    null, tAsphalt,  0.90f, 0.88f, 1.8f);
+        Make("Mat_HighwayAsphalt",    new Color(0.54f, 0.55f, 0.58f),    0.22f, 0f,    null, tAsphalt,  0.90f, 0.88f, 1.6f);
         Make("Mat_RoadLine",          WoxsenPalette.RoadLine,          0.22f);
         Make("Mat_AsphaltMedianCurb", WoxsenPalette.AsphaltMedianCurb, 0.16f, 0f,    null, tConcrete, 0.50f, 0.78f, 1.4f);
         Make("Mat_DeccanEarth",       WoxsenPalette.DeccanEarth,       0.08f, 0f,    null, tGround,   0.65f, 0.85f, 0.9f);
@@ -672,6 +724,201 @@ public static class BuildWoxsenCampus
         Make("Mat_CricketRing",       WoxsenPalette.CricketRing,       0.10f, 0f,    null, tGround,   0.56f, 0.82f, 1.2f);
         Make("Mat_CourtBlue",         WoxsenPalette.CourtBlue,         0.24f, 0f,    null, tTrack,    0.44f, 0.70f, 1.8f);
         Make("Mat_CourtGreen",        WoxsenPalette.CourtGreen,        0.24f, 0f,    null, tTrack,    0.44f, 0.70f, 1.8f);
+
+        // Switch organic/translucent materials onto Woxsen/SubsurfaceLit (all 8,031 baked forest trees inherit this!)
+        Shader sssLit = Shader.Find("Woxsen/SubsurfaceLit");
+        if (sssLit == null)
+        {
+            Debug.LogWarning("[BuildWoxsenCampus] Woxsen/SubsurfaceLit shader not found; falling back to URP/Lit.");
+        }
+        else
+        {
+            void EnableSss(string matName, Color sssColor, float distortion, float power, float scale, float wrap, float wrapStrength)
+            {
+                if (!dict.TryGetValue(matName, out Material m) || m == null) return;
+                // Snapshot PBR textures/settings before switching shader
+                var baseCol = m.GetColor("_BaseColor");
+                var baseMap = m.GetTexture("_BaseMap");
+                var baseSc = m.GetTextureScale("_BaseMap");
+                var nrmMap = m.GetTexture("_BumpMap");
+                float bumpSc = m.GetFloat("_BumpScale");
+                var mgMap = m.GetTexture("_MetallicGlossMap");
+                float smooth = m.GetFloat("_Smoothness");
+                float metal = m.GetFloat("_Metallic");
+                var occMap = m.GetTexture("_OcclusionMap");
+                float occStr = m.GetFloat("_OcclusionStrength");
+
+                m.shader = sssLit;
+                m.enableInstancing = true;
+                m.SetColor("_BaseColor", baseCol);
+                m.SetTexture("_BaseMap", baseMap);
+                m.SetTextureScale("_BaseMap", baseSc);
+                m.SetFloat("_Metallic", metal);
+                m.SetFloat("_Smoothness", smooth);
+
+                if (nrmMap != null) { m.EnableKeyword("_NORMALMAP"); m.SetTexture("_BumpMap", nrmMap); m.SetFloat("_BumpScale", bumpSc); }
+                else m.DisableKeyword("_NORMALMAP");
+                if (mgMap != null) { m.EnableKeyword("_METALLICSPECGLOSSMAP"); m.SetTexture("_MetallicGlossMap", mgMap); }
+                else m.DisableKeyword("_METALLICSPECGLOSSMAP");
+                if (occMap != null) { m.EnableKeyword("_OCCLUSIONMAP"); m.SetTexture("_OcclusionMap", occMap); m.SetFloat("_OcclusionStrength", occStr); }
+                else m.DisableKeyword("_OCCLUSIONMAP");
+
+                m.SetColor("_SSSColor", sssColor);
+                m.SetFloat("_SSSDistortion", distortion);
+                m.SetFloat("_SSSPower", power);
+                m.SetFloat("_SSSScale", scale);
+                m.SetFloat("_SSSWrap", wrap);
+                m.SetFloat("_SSSWrapStrength", wrapStrength);
+                EditorUtility.SetDirty(m);
+            }
+
+            EnableSss("Mat_FoliageDark",     WoxsenPalette.SssFoliageTint, 0.45f, 2.8f, 1.45f, 0.55f, 0.42f);
+            EnableSss("Mat_FoliageMid",      WoxsenPalette.SssFoliageTint, 0.45f, 2.6f, 1.55f, 0.58f, 0.45f);
+            EnableSss("Mat_HedgeLush",       WoxsenPalette.SssFoliageTint, 0.45f, 2.8f, 1.40f, 0.55f, 0.40f);
+            EnableSss("Mat_Bougainvillea",   WoxsenPalette.SssPetalTint,   0.40f, 2.4f, 1.70f, 0.65f, 0.50f);
+            EnableSss("Mat_CampusLawn",      WoxsenPalette.SssFoliageTint, 0.50f, 3.5f, 0.72f, 0.35f, 0.24f);
+            EnableSss("Mat_TurfDeep",        WoxsenPalette.SssFoliageTint, 0.50f, 3.5f, 0.72f, 0.35f, 0.24f);
+            EnableSss("Mat_TurfStripeAlt",   WoxsenPalette.SssFoliageTint, 0.50f, 3.5f, 0.72f, 0.35f, 0.24f);
+            EnableSss("Mat_CricketOutfield", WoxsenPalette.SssFoliageTint, 0.50f, 3.5f, 0.72f, 0.35f, 0.24f);
+            EnableSss("Mat_FlagSaffron",     WoxsenPalette.SssFabricTint,  0.35f, 2.2f, 1.60f, 0.60f, 0.45f);
+            EnableSss("Mat_SculptureLime",   WoxsenPalette.SssFoliageTint, 0.42f, 3.0f, 0.90f, 0.45f, 0.30f);
+
+            // Subtle sunlit Fresnel rim sheen on foliage canopies & bougainvillea petals
+            foreach (string fmName in new[] { "Mat_FoliageDark", "Mat_FoliageMid", "Mat_HedgeLush", "Mat_Bougainvillea" })
+            {
+                if (!dict.TryGetValue(fmName, out Material fm) || fm == null) continue;
+                fm.SetColor("_FresnelColor", WoxsenPalette.FresnelWarmRim);
+                fm.SetFloat("_FresnelPower", 3.8f);
+                fm.SetFloat("_FresnelStrength", 0.26f);
+                EditorUtility.SetDirty(fm);
+            }
+        }
+
+        // Planar Reflections + Animated Voronoi Caustics Water Shader
+        Shader waterShader = Shader.Find("Woxsen/WaterPlanarCaustics");
+        if (waterShader != null && dict.TryGetValue("Mat_WaterTurquoise", out Material waterMat) && waterMat != null)
+        {
+            waterMat.shader = waterShader;
+            waterMat.enableInstancing = true;
+            waterMat.SetColor("_ShallowColor", WoxsenPalette.WaterTurquoise);
+            waterMat.SetColor("_DeepColor", WoxsenPalette.WaterDeepTeal);
+            waterMat.SetColor("_CausticColor", WoxsenPalette.CausticGlow);
+            waterMat.SetColor("_SkyTopColor", WoxsenPalette.SkyTop);
+            waterMat.SetColor("_SkyHorizonColor", WoxsenPalette.SkyHorizon);
+            waterMat.SetFloat("_WaveSpeed", 0.85f);
+            waterMat.SetFloat("_ReflectionDistortion", 0.028f);
+            waterMat.SetFloat("_ReflectionStrength", 1.0f);
+            waterMat.SetFloat("_CausticIntensity", 0.95f);
+            waterMat.SetFloat("_FresnelPower", 4.2f);
+            EditorUtility.SetDirty(waterMat);
+        }
+
+        // Fresnel Rim Light PBR Shader on architectural glass, solar panels, metals & accents
+        Shader fresnelShader = Shader.Find("Woxsen/FresnelLit");
+        if (fresnelShader != null)
+        {
+            void EnableFresnel(string matName, Color rimCol, float power, float strength)
+            {
+                if (!dict.TryGetValue(matName, out Material m) || m == null) return;
+                var baseCol = m.GetColor("_BaseColor");
+                var baseMap = m.GetTexture("_BaseMap");
+                var baseSc = m.GetTextureScale("_BaseMap");
+                var nrmMap = m.GetTexture("_BumpMap");
+                float bumpSc = m.GetFloat("_BumpScale");
+                var mgMap = m.GetTexture("_MetallicGlossMap");
+                float smooth = m.GetFloat("_Smoothness");
+                float metal = m.GetFloat("_Metallic");
+                var occMap = m.GetTexture("_OcclusionMap");
+                float occStr = m.GetFloat("_OcclusionStrength");
+
+                m.shader = fresnelShader;
+                m.enableInstancing = true;
+                m.SetColor("_BaseColor", baseCol);
+                m.SetTexture("_BaseMap", baseMap);
+                m.SetTextureScale("_BaseMap", baseSc);
+                m.SetFloat("_Metallic", metal);
+                m.SetFloat("_Smoothness", smooth);
+
+                if (nrmMap != null) { m.EnableKeyword("_NORMALMAP"); m.SetTexture("_BumpMap", nrmMap); m.SetFloat("_BumpScale", bumpSc); }
+                else m.DisableKeyword("_NORMALMAP");
+                if (mgMap != null) { m.EnableKeyword("_METALLICSPECGLOSSMAP"); m.SetTexture("_MetallicGlossMap", mgMap); }
+                else m.DisableKeyword("_METALLICSPECGLOSSMAP");
+                if (occMap != null) { m.EnableKeyword("_OCCLUSIONMAP"); m.SetTexture("_OcclusionMap", occMap); m.SetFloat("_OcclusionStrength", occStr); }
+                else m.DisableKeyword("_OCCLUSIONMAP");
+
+                m.SetColor("_FresnelColor", rimCol);
+                m.SetFloat("_FresnelPower", power);
+                m.SetFloat("_FresnelStrength", strength);
+                EditorUtility.SetDirty(m);
+            }
+
+            EnableFresnel("Mat_GlazingTeal",   WoxsenPalette.FresnelSkyRim,  2.8f, 0.78f);
+            EnableFresnel("Mat_SolarDark",     WoxsenPalette.FresnelSkyRim,  3.2f, 0.55f);
+            EnableFresnel("Mat_BrushedMetal",  WoxsenPalette.FresnelSkyRim,  3.5f, 0.45f);
+            EnableFresnel("Mat_SteelCharcoal", WoxsenPalette.FresnelSkyRim,  3.5f, 0.45f);
+            EnableFresnel("Mat_WoxsenCoral",   WoxsenPalette.FresnelWarmRim, 3.2f, 0.52f);
+            EnableFresnel("Mat_GoalWhite",     WoxsenPalette.FresnelSkyRim,  3.6f, 0.35f);
+        }
+
+        // Realistic Double-Sided Alpha-Cutout Subsurface Foliage Materials
+        Shader foliageShader = Shader.Find("Woxsen/FoliageCutout");
+        void MakeCutoutFoliage(string matName, string texBase, Color tint, Color sssCol, float cutoff, float windStr, float smoothness = 0.24f)
+        {
+            string albPath = $"{realTexDir}/{texBase}_Albedo.png";
+            string nrmPath = $"{realTexDir}/{texBase}_Normal.png";
+            ConfigureTexImp(albPath, TextureImporterType.Default,   true,  true,  true,  TextureWrapMode.Clamp, 1024, -0.55f);
+            ConfigureTexImp(nrmPath, TextureImporterType.NormalMap, false, false, false, TextureWrapMode.Clamp, 1024, -0.35f);
+            var alb = AssetDatabase.LoadAssetAtPath<Texture2D>(albPath);
+            var nrm = AssetDatabase.LoadAssetAtPath<Texture2D>(nrmPath);
+
+            string mPath = $"{MatDir}/{matName}.mat";
+            Material m = AssetDatabase.LoadAssetAtPath<Material>(mPath);
+            Shader useShader = foliageShader != null ? foliageShader : urpLit;
+            if (m == null)
+            {
+                m = new Material(useShader) { name = matName };
+                AssetDatabase.CreateAsset(m, mPath);
+            }
+            else m.shader = useShader;
+
+            m.enableInstancing = true;
+            m.SetColor("_BaseColor", tint);
+            m.SetTexture("_BaseMap", alb);
+            m.SetFloat("_Cutoff", cutoff);
+            m.SetFloat("_Metallic", 0f);
+            m.SetFloat("_Smoothness", smoothness);
+            if (nrm != null)
+            {
+                m.EnableKeyword("_NORMALMAP");
+                m.SetTexture("_BumpMap", nrm);
+                m.SetFloat("_BumpScale", 0.90f);
+            }
+            if (foliageShader != null)
+            {
+                m.SetColor("_SSSColor", sssCol);
+                m.SetFloat("_SSSDistortion", 0.48f);
+                m.SetFloat("_SSSPower", 2.6f);
+                m.SetFloat("_SSSScale", 1.25f);
+                m.SetFloat("_SSSWrap", 0.56f);
+                m.SetFloat("_SSSWrapStrength", 0.44f);
+                m.SetFloat("_WindStrength", windStr);
+                m.SetFloat("_WindSpeed", 1.45f);
+            }
+            else
+            {
+                m.SetFloat("_AlphaClip", 1f);
+                m.EnableKeyword("_ALPHATEST_ON");
+                m.SetFloat("_Cull", 0f);
+                m.renderQueue = (int)RenderQueue.AlphaTest;
+            }
+            EditorUtility.SetDirty(m);
+            dict[matName] = m;
+        }
+
+        MakeCutoutFoliage("Mat_Leaf_Broadleaf",     "Tex_Leaf_Broadleaf",     new Color(0.95f, 0.98f, 0.92f), WoxsenPalette.SssFoliageTint, 0.40f, 0.055f, 0.22f);
+        MakeCutoutFoliage("Mat_Leaf_Cypress",       "Tex_Leaf_Cypress",       new Color(0.92f, 0.96f, 0.90f), WoxsenPalette.SssFoliageTint, 0.40f, 0.038f, 0.20f);
+        MakeCutoutFoliage("Mat_Leaf_Palm",          "Tex_Leaf_Palm",          new Color(0.96f, 0.98f, 0.92f), WoxsenPalette.SssFoliageTint, 0.42f, 0.075f, 0.28f);
+        MakeCutoutFoliage("Mat_Leaf_Bougainvillea", "Tex_Leaf_Bougainvillea", new Color(1.00f, 0.98f, 0.98f), WoxsenPalette.SssPetalTint,   0.40f, 0.048f, 0.26f);
 
         string vcPath = $"{MatDir}/Mat_TerrainVertexColor.mat";
         Material vcMat = AssetDatabase.LoadAssetAtPath<Material>(vcPath);
@@ -1566,7 +1813,7 @@ public static class BuildWoxsenCampus
             }
         }
 
-        string[] slotMatNames = { "Mat_BarkBrown", "Mat_FoliageDark", "Mat_FoliageMid", "Mat_HedgeLush" };
+        string[] slotMatNames = { "Mat_BarkBrown", "Mat_PalmBark", "Mat_Leaf_Broadleaf", "Mat_Leaf_Cypress", "Mat_Leaf_Palm" };
         string[] fbxNames = { "Woxsen_Tree_Neem", "Woxsen_Tree_Banyan", "Woxsen_Tree_Cypress", "Woxsen_Tree_Palm" };
         var matSlotMap = new Dictionary<string, int>();
         for (int s = 0; s < slotMatNames.Length; s++) matSlotMap[slotMatNames[s]] = s;
@@ -1574,7 +1821,7 @@ public static class BuildWoxsenCampus
         var slotMats = new Material[slotMatNames.Length];
         for (int s = 0; s < slotMatNames.Length; s++) slotMats[s] = _mats[slotMatNames[s]];
 
-        // Load template mesh geometry once per tree species
+        // Load lightweight *_LOD.fbx template mesh geometry once per tree species (fallback to full FBX)
         var tplVerts = new Vector3[fbxNames.Length][];
         var tplNorms = new Vector3[fbxNames.Length][];
         var tplUvs = new Vector2[fbxNames.Length][];
@@ -1584,7 +1831,8 @@ public static class BuildWoxsenCampus
             tplTrisBySlot[t] = new List<int>[slotMatNames.Length];
             for (int s = 0; s < slotMatNames.Length; s++) tplTrisBySlot[t][s] = new List<int>();
 
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/{fbxNames[t]}.fbx");
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/{fbxNames[t]}_LOD.fbx")
+                      ?? AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/{fbxNames[t]}.fbx");
             if (prefab == null) { Debug.LogWarning($"[BuildWoxsenCampus] Missing tree FBX: {fbxNames[t]}"); continue; }
             var mf = prefab.GetComponentInChildren<MeshFilter>();
             var mr = prefab.GetComponentInChildren<MeshRenderer>();
@@ -1891,8 +2139,8 @@ public static class BuildWoxsenCampus
             }
         }
 
-        // PASS D1: Very Dense Valley & Farmland woodland clusters + hedgerow trees (h < 16m)
-        for (int c = 0; c < 260; c++)
+        // PASS D1: Lush Valley & Farmland woodland clusters + hedgerow trees (h < 16m, tuned for WebGL)
+        for (int c = 0; c < 185; c++)
         {
             float cx = Mathf.Lerp(-1750f, 2600f, (float)rng.NextDouble());
             float cz = Mathf.Lerp(-1980f, 1350f, (float)rng.NextDouble());
@@ -2120,13 +2368,45 @@ public static class BuildWoxsenCampus
     // -----------------------------------------------------------------------
     private static void ConfigureUrpAsset()
     {
-        if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
+        void ConfigureShadows(string path, int shadowRes, string softQualityName, float shadowDist,
+                              int cascades, Vector3 split4, float border, float depthBias, float normalBias)
         {
-            urp.supportsHDR = true;
-            urp.shadowDistance = 420f;
-            urp.shadowCascadeCount = 4;
+            var urp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(path);
+            if (urp == null)
+            {
+                Debug.LogWarning($"[BuildWoxsenCampus] Missing URP asset: {path}");
+                return;
+            }
+            var so = new SerializedObject(urp);
+            var pHdr = so.FindProperty("m_SupportsHDR"); if (pHdr != null) pHdr.boolValue = true;
+            var pRes = so.FindProperty("m_MainLightShadowmapResolution"); if (pRes != null) pRes.intValue = shadowRes;
+            var pSoft = so.FindProperty("m_SoftShadowsSupported"); if (pSoft != null) pSoft.boolValue = true;
+            var pQual = so.FindProperty("m_SoftShadowQuality");
+            if (pQual != null && pQual.enumDisplayNames != null)
+            {
+                for (int i = 0; i < pQual.enumDisplayNames.Length; i++)
+                    if (string.Equals(pQual.enumDisplayNames[i], softQualityName, StringComparison.OrdinalIgnoreCase))
+                    { pQual.enumValueIndex = i; break; }
+            }
+            var pDist = so.FindProperty("m_ShadowDistance"); if (pDist != null) pDist.floatValue = shadowDist;
+            var pCasc = so.FindProperty("m_ShadowCascadeCount"); if (pCasc != null) pCasc.intValue = cascades;
+            var pSplit = so.FindProperty("m_Cascade4Split"); if (pSplit != null) pSplit.vector3Value = split4;
+            var pBdr = so.FindProperty("m_CascadeBorder"); if (pBdr != null) pBdr.floatValue = border;
+            var pDB = so.FindProperty("m_ShadowDepthBias"); if (pDB != null) pDB.floatValue = depthBias;
+            var pNB = so.FindProperty("m_ShadowNormalBias"); if (pNB != null) pNB.floatValue = normalBias;
+            so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(urp);
         }
+
+        // High-precision 4-cascade PCF soft directional shadows on PC & WebGL/Mobile tiers!
+        ConfigureShadows("Assets/Settings/PC_RPAsset.asset",
+            shadowRes: 4096, softQualityName: "High", shadowDist: 420f,
+            cascades: 4, split4: new Vector3(0.08f, 0.22f, 0.48f), border: 0.25f,
+            depthBias: 0.25f, normalBias: 0.65f);
+        ConfigureShadows("Assets/Settings/Mobile_RPAsset.asset",
+            shadowRes: 2048, softQualityName: "Medium", shadowDist: 260f,
+            cascades: 4, split4: new Vector3(0.09f, 0.24f, 0.50f), border: 0.25f,
+            depthBias: 0.35f, normalBias: 0.75f);
 
         // Tune real-time Screen-Space Ambient Occlusion on PC & Mobile/WebGL renderers!
         ConfigureRendererSsao("Assets/Settings/PC_Renderer.asset",
@@ -2223,8 +2503,28 @@ public static class BuildWoxsenCampus
         sun.color = WoxsenPalette.SunKey;
         sun.intensity = 1.28f;
         sun.shadows = LightShadows.Soft;
-        sun.shadowStrength = 0.82f;
+        sun.shadowStrength = 0.78f;
+        sun.shadowBias = 0.04f;
+        sun.shadowNormalBias = 0.45f;
+        sun.shadowNearPlane = 0.2f;
+        var uLight = lightGO.AddComponent<UniversalAdditionalLightData>();
+        uLight.usePipelineSettings = true;
+        uLight.softShadowQuality = SoftShadowQuality.High;
         RenderSettings.sun = sun;
+
+        // Shared URP 17 planar reflection manager for Woxsen's water bodies
+        var reflGO = new GameObject("Water_PlanarReflections");
+        reflGO.transform.SetParent(envParent, false);
+        var refl = reflGO.AddComponent<WoxsenPlanarReflection>();
+        refl.TextureResolution = 512;
+        refl.ClipPlaneOffset = 0.03f;
+        refl.Anchors = new[]
+        {
+            new WoxsenPlanarReflection.WaterPlaneAnchor { Name = "Ink_And_Water",             Center = new Vector3(255.2f, 1.15f, -200.1f),  PlaneY = 1.15f,  ActivationRadius = 260f },
+            new WoxsenPlanarReflection.WaterPlaneAnchor { Name = "BlueEmbers_Poolside",       Center = new Vector3(-214.6f, -3.98f, -530.7f), PlaneY = -3.98f, ActivationRadius = 260f },
+            new WoxsenPlanarReflection.WaterPlaneAnchor { Name = "Fountain_1_MainRoundabout", Center = new Vector3(0.0f, 1.27f, 0.0f),        PlaneY = 1.27f,  ActivationRadius = 240f },
+            new WoxsenPlanarReflection.WaterPlaneAnchor { Name = "Fountain_2_HostelRoad",     Center = new Vector3(-76.9f, 1.27f, -535.1f),   PlaneY = 1.27f,  ActivationRadius = 240f },
+        };
 
         // Recreate clean VolumeProfile asset so all 4 overrides persist cleanly as sub-assets!
         if (AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumePath) != null)

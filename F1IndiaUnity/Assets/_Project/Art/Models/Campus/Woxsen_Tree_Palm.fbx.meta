@@ -19,6 +19,16 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Mat_FoliageMid
     second: {fileID: 2100000, guid: 43d31b30cc6b940f8b1933e25e31acc1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Leaf_Palm
+    second: {fileID: 2100000, guid: b79fb965c336a4049ac3a8a876a0b1b7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_PalmBark
+    second: {fileID: 2100000, guid: d36d64087c31248518bbd55bf5ffbabb, type: 2}
   materials:
     materialImportMode: 1
     materialName: 0

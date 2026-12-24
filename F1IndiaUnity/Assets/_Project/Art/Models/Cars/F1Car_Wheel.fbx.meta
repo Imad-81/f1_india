@@ -17,8 +17,18 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_SteelCharcoal
+    second: {fileID: 2100000, guid: e04a968080e514c138f4573ad6c5282b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_TireRubber
     second: {fileID: 2100000, guid: b4887f526e3de488db1febfd058f2c97, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_TireSidewall
+    second: {fileID: 2100000, guid: d29a1ef893def4d2893a1306447b4bb0, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
