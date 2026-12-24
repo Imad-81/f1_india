@@ -64,17 +64,39 @@ namespace F1India.Core
         public static readonly Color SssFabricTint     = Hex("#FFBE6B");
 
         // Lighting & atmosphere
-        public static readonly Color SunKey          = Hex("#FFF0D6");
-        public static readonly Color SkyTop          = Hex("#6FA0C7");
-        public static readonly Color SkyHorizon      = Hex("#DFCBB3");
-        public static readonly Color ShadowAmbient   = Hex("#5A6D82");
-        public static readonly Color GroundBounce    = Hex("#6E5844");
+        public static readonly Color SunKey            = Hex("#FFF0D6");
+        public static readonly Color SkyTop            = Hex("#6FA0C7");
+        public static readonly Color SkyHorizon        = Hex("#DFCBB3");
+        public static readonly Color ShadowAmbient     = Hex("#5A6D82");
+        public static readonly Color GroundBounce      = Hex("#6E5844");
         public static readonly Color FogTint           = Hex("#D7CCB8");
         public static readonly Color VolFogAmbient     = Hex("#8BA8C4");
         public static readonly Color VolFogScatter     = Hex("#FFE0A8");
         public static readonly Color AcesShadowTint    = Hex("#6C7D96");
         public static readonly Color AcesHighlightTint = Hex("#FFEAD0");
         public static readonly Color EmissiveWarm      = Hex("#FFE3A3");
+
+        // Time-of-day & night lighting
+        public static readonly Color SunsetSkyTop      = Hex("#3A5282");
+        public static readonly Color SunsetHorizon     = Hex("#F29559");
+        public static readonly Color SunsetSunKey      = Hex("#FFB866");
+        public static readonly Color SunsetFogScatter  = Hex("#FFAE5C");
+        public static readonly Color NightSkyTop       = Hex("#090F22");
+        public static readonly Color NightHorizon      = Hex("#1C2C4A");
+        public static readonly Color NightMoonKey      = Hex("#8FB4E8");
+        public static readonly Color NightFogAmbient   = Hex("#1A2A44");
+        public static readonly Color WindowWarmGlow    = Hex("#FFD685");
+        public static readonly Color HeadlightWhite    = Hex("#FFF6E5");
+        public static readonly Color TaillightRed      = Hex("#FF2430");
+
+        // Indian road props, traffic & contact shadow
+        public static readonly Color CurbYellow         = Hex("#E8B923");
+        public static readonly Color AutoRickshawYellow = Hex("#F2C21A");
+        public static readonly Color AutoRickshawGreen  = Hex("#1E6E43");
+        public static readonly Color TruckSaffron       = Hex("#D95B26");
+        public static readonly Color TruckBlue          = Hex("#2B5C8F");
+        public static readonly Color ContactShadowDark  = Hex("#080A0E");
+        public static readonly Color SkidMarkCharcoal   = Hex("#17191C");
 
         // F1 car, VFX & broadcast HUD
         public static readonly Color TireRubber        = Hex("#1D2024");

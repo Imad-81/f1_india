@@ -153,6 +153,10 @@ namespace F1India.Vehicle
 
         public void WarpTo(Vector3 pos, float yawDeg, string zoneToast = null)
         {
+            var hyd = FindAnyObjectByType<F1India.Track.HyderabadCityGenerator>();
+            if (hyd != null && pos.x > hyd.CityOrigin.x - 200f)
+                hyd.ForceSyncAround(pos, 2);
+
             _rb.linearVelocity = Vector3.zero;
             _rb.angularVelocity = Vector3.zero;
             transform.position = pos;
@@ -228,6 +232,8 @@ namespace F1India.Vehicle
                 WarpTo(new Vector3(-52f, 0.9f, -535f), 90f, "HOSTEL DECLINE & 15F TOWERS");
             else if (kb.digit4Key.wasPressedThisFrame)
                 WarpTo(new Vector3(235f, 0.9f, 250f), 103f, "NH-65 -> HYDERABAD");
+            else if (kb.digit5Key.wasPressedThisFrame)
+                WarpTo(new Vector3(2320f, 0.85f, -143.55f), 90f, "HYDERABAD INFINITE CITY");
         }
 
         private void FixedUpdate()
@@ -391,7 +397,8 @@ namespace F1India.Vehicle
         {
             if (objName.Contains("Highway") || objName.Contains("CampusRoads") ||
                 objName.Contains("Promenade") || objName.Contains("Curb") ||
-                objName.Contains("Turfs_BasePad") || objName.Contains("Amphitheater"))
+                objName.Contains("Turfs_BasePad") || objName.Contains("Amphitheater") ||
+                objName.Contains("Hyderabad_CityRoad"))
                 return DriveSurface.Asphalt;
 
             if (objName.Contains("Offroad_DirtShortcut") || objName.Contains("Cricket_OuterRing") ||
@@ -491,7 +498,12 @@ namespace F1India.Vehicle
             float uz = transform.position.z / 1.45f;
             string z;
 
-            if (ux > 1060f) z = "HYDERABAD GATEWAY";
+            if (transform.position.x > 2020f)
+            {
+                var hyd = FindAnyObjectByType<F1India.Track.HyderabadCityGenerator>();
+                z = hyd != null ? hyd.GetDistrictName(transform.position) : "HYDERABAD CITY";
+            }
+            else if (ux > 1060f) z = "HYDERABAD GATEWAY";
             else if (uz > 195f) z = "NH-65 -> HYDERABAD";
             else if (uz > 130f && ux > 35f && ux < 160f) z = "WOXSEN MAIN GATE";
             else if (uz > 25f && ux > -10f && ux < 115f) z = "ENTRANCE PARKWAY";

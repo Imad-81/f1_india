@@ -356,6 +356,162 @@ def build_iconic_spire(mats):
     return t
 
 
+# ---------------------------------------------------------------------------
+# 7. Mindspace / Raheja L-Shaped Tech Park Tower (~68m, 17F)
+# ---------------------------------------------------------------------------
+def build_techpark_lshape(mats):
+    t = TowerBuilder("Hyd_Tower_TechParkLShape", mats)
+    t.box((0, 0, 4.5), (38.0, 32.0, 9.0), "Mat_PrecastFacade")
+    # L-shaped main glazed wings
+    t.box((-6.0, -5.0, 36.0), (24.0, 18.0, 54.0), "Mat_HydGlassBlue")
+    t.box(( 8.0,  6.0, 31.0), (18.0, 20.0, 44.0), "Mat_HydGlassBlue")
+    # Cantilevered glass sky-lounge bridge overhang
+    t.box(( 6.0, -6.0, 54.0), (18.0, 14.0, 10.0), "Mat_HydGlassGold")
+    t.box(( 6.0, -6.0, 48.6), (18.8, 14.8, 1.0), "Mat_SteelCharcoal")
+    # Horizontal brushed aluminum floor fins & colonnade piers
+    for z in (9.2, 26.0, 44.0, 63.2):
+        t.box((-6.0, -5.0, z), (25.0, 19.0, 1.1), "Mat_BrushedMetal")
+    for px in (-16.0, -8.0, 0.0, 8.0, 16.0):
+        t.box((px, -15.4, 4.5), (1.4, 1.4, 9.0), "Mat_RawConcrete")
+    t.box((-6.0, -5.0, 65.2), (16.0, 10.0, 0.3), "Mat_SolarDark", rot=(10.0, 0, 0))
+    return t
+
+
+# ---------------------------------------------------------------------------
+# 8. Financial District Cantilevered Bronze-Gold Cube Tower (~88m, 22F)
+# ---------------------------------------------------------------------------
+def build_cantilever_cube(mats):
+    t = TowerBuilder("Hyd_Tower_CantileverCube", mats)
+    t.box((0, 0, 5.0), (30.0, 26.0, 10.0), "Mat_PrecastFacade")
+    # Lower recessed bronze shaft
+    t.box((-3.0, 0, 30.0), (22.0, 20.0, 40.0), "Mat_HydGlassGold")
+    # Dramatic overhanging staggered upper volume
+    t.box(( 4.5, 1.5, 67.0), (26.0, 23.0, 34.0), "Mat_HydGlassGold")
+    t.box(( 4.5, 1.5, 49.5), (26.6, 23.6, 1.4), "Mat_SteelCharcoal")
+    t.box((11.5, 1.5, 49.2), (10.0, 18.0, 0.45), "Mat_EmissiveWarm")  # warm soffit glow
+    # Exoskeleton vertical charcoal fins
+    for fx in (-6.0, 4.5, 15.0):
+        t.box((fx, -10.3, 67.0), (0.8, 1.0, 34.5), "Mat_SteelCharcoal")
+        t.box((fx,  13.3, 67.0), (0.8, 1.0, 34.5), "Mat_SteelCharcoal")
+    t.box((4.5, 1.5, 85.2), (27.0, 24.0, 2.2), "Mat_SteelCharcoal")
+    t.box((4.5, -10.4, 85.8), (24.0, 0.35, 0.55), "Mat_EmissiveWarm")
+    return t
+
+
+# ---------------------------------------------------------------------------
+# 9. Supertall Faceted Diamond Blade Skyscraper (~138m, 35F)
+# ---------------------------------------------------------------------------
+def build_diamond_blade(mats):
+    t = TowerBuilder("Hyd_Tower_DiamondBlade", mats)
+    t.chamfer_prism((0, 0, 0), 36.0, 26.0, 12.0, 5.5, "Mat_PrecastFacade")
+    t.chamfer_prism((0, 0, 12.0), 30.0, 21.0, 74.0, 6.2, "Mat_HydGlassBlue")
+    t.chamfer_prism((0, 0, 86.0), 23.0, 16.5, 40.0, 5.0, "Mat_HydGlassBlue")
+    # Vertical brushed-metal structural spine ribs
+    for sx in (-1, 1):
+        t.box((sx * 14.8, 0, 49.0), (1.4, 3.2, 74.5), "Mat_BrushedMetal")
+        t.box((sx * 11.2, 0, 106.0), (1.2, 2.6, 40.5), "Mat_BrushedMetal")
+    # Crown accent rings + twin tapering spires
+    t.chamfer_prism((0, 0, 85.4), 31.2, 22.2, 1.6, 6.4, "Mat_SteelCharcoal")
+    t.chamfer_prism((0, 0, 126.0), 24.0, 17.4, 2.4, 5.2, "Mat_SteelCharcoal")
+    t.box((0, -8.8, 127.0), (15.0, 0.4, 0.7), "Mat_EmissiveWarm")
+    t.box((0,  8.8, 127.0), (15.0, 0.4, 0.7), "Mat_EmissiveWarm")
+    t.cyl((-3.5, 0, 128.4), 0.55, 0.10, 16.0, 6, "Mat_BrushedMetal")
+    t.cyl(( 3.5, 0, 128.4), 0.45, 0.10, 11.5, 6, "Mat_BrushedMetal")
+    return t
+
+
+# ---------------------------------------------------------------------------
+# 10. Twin-Block Stepped Hyderabad Luxury Apartment Complex (~82m, 22F)
+# ---------------------------------------------------------------------------
+def build_emerald_residences(mats):
+    t = TowerBuilder("Hyd_Tower_EmeraldResidences", mats)
+    t.box((0, 0, 4.0), (38.0, 26.0, 8.0), "Mat_PrecastFacade")
+    # Twin staggered residential blocks linked by dark lobby core
+    t.box((-9.5, -2.0, 44.0), (18.0, 18.0, 72.0), "Mat_HydResidentialFacade")
+    t.box(( 9.5,  2.0, 38.0), (18.0, 18.0, 60.0), "Mat_HydResidentialFacade")
+    t.box((0, 0, 32.0), (5.5, 10.0, 52.0), "Mat_SteelCharcoal")
+    for wx, wy, h in ((-9.5, -2.0, 80.0), (9.5, 2.0, 68.0)):
+        t.box((wx, wy, h + 1.0), (19.0, 19.0, 2.0), "Mat_WarmPlaster")
+        t.box((wx, wy, h + 3.6), (14.0, 12.0, 3.2), "Mat_SteelCharcoal")
+        t.box((wx - 9.2, wy, h * 0.5 + 4.0), (0.9, 18.6, h - 8.0), "Mat_WarmPlaster")
+        t.box((wx - 9.75, wy, h * 0.5 + 4.0), (0.35, 2.4, h - 14.0), "Mat_WoxsenCoral")
+    return t
+
+
+# ---------------------------------------------------------------------------
+# 11. Inorbit / Sarath City–Style Shopping Mall Podium (~26m, 5F)
+# ---------------------------------------------------------------------------
+def build_mall_plaza(mats):
+    t = TowerBuilder("Hyd_Bldg_MallPlaza", mats)
+    t.box((0, 0, 11.0), (40.0, 30.0, 22.0), "Mat_PrecastFacade")
+    # Sweeping curved front glass atrium
+    t.cyl((0, -13.0, 0.0), 12.0, 12.0, 23.0, 16, "Mat_HydGlassBlue", smooth=True)
+    # Iconic horizontal mall fascia ribbons + warm glow
+    t.box((0, -15.2, 6.2),  (38.0, 0.6, 1.4), "Mat_WoxsenCoral")
+    t.box((0, -15.2, 13.5), (38.0, 0.6, 1.0), "Mat_EmissiveWarm")
+    t.box((0,  15.2, 13.5), (38.0, 0.6, 1.0), "Mat_EmissiveWarm")
+    t.box((0, 0, 22.8), (41.0, 31.0, 1.8), "Mat_SteelCharcoal")
+    # Rooftop HVAC chillers & skylight
+    t.box((-10.0, 4.0, 25.0), (10.0, 8.0, 2.6), "Mat_BrushedMetal")
+    t.box(( 8.0,  2.0, 24.5), (12.0, 10.0, 1.8), "Mat_HydGlassBlue")
+    return t
+
+
+# ---------------------------------------------------------------------------
+# 12. Madhapur / Gachibowli Mid-Rise IT Campus Block (~34m, 8F)
+# ---------------------------------------------------------------------------
+def build_tech_campus_block(mats):
+    t = TowerBuilder("Hyd_Bldg_TechCampusBlock", mats)
+    t.box((0, 0, 16.0), (36.0, 24.0, 32.0), "Mat_HydGlassBlue")
+    # Precast structural perimeter framing
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            t.box((sx * 17.5, sy * 11.5, 16.5), (3.4, 3.4, 33.0), "Mat_PrecastFacade")
+    for z in (1.0, 11.0, 21.0, 32.5):
+        t.box((0, 0, z), (38.4, 26.4, 1.5), "Mat_PrecastFacade")
+    # Vertical steel sunshades
+    for lx in (-12.0, -6.0, 0.0, 6.0, 12.0):
+        t.box((lx, -12.6, 17.0), (0.4, 1.0, 29.0), "Mat_SteelCharcoal")
+        t.box((lx,  12.6, 17.0), (0.4, 1.0, 29.0), "Mat_SteelCharcoal")
+    t.box((0, 0, 33.9), (26.0, 14.0, 0.3), "Mat_SolarDark", rot=(10.0, 0, 0))
+    return t
+
+
+# ---------------------------------------------------------------------------
+# 13. Dense Indian Urban Commercial Complex (~22m, 5F)
+# ---------------------------------------------------------------------------
+def build_commercial_complex(mats):
+    t = TowerBuilder("Hyd_Bldg_CommercialComplex", mats)
+    # Dark glazed ground showroom podium
+    t.box((0, 0, 3.0), (28.0, 22.0, 6.0), "Mat_HydGlassBlue")
+    t.box((0, -11.4, 5.8), (28.8, 1.4, 0.9), "Mat_WoxsenCoral")  # showroom signboard fascia
+    # Upper plaster & residential/office floors
+    t.box((0, 0, 13.5), (27.2, 21.2, 15.0), "Mat_HydResidentialFacade")
+    for sx in (-1, 1):
+        t.box((sx * 13.8, 0, 11.0), (1.0, 21.8, 22.0), "Mat_WarmPlaster")
+    t.box((0, 0, 21.6), (28.6, 22.6, 1.4), "Mat_PrecastFacade")
+    # Rooftop stair headroom & water tank
+    t.box((-6.0, 3.0, 23.8), (6.0, 5.0, 3.2), "Mat_WarmPlaster")
+    t.cyl((7.0, 4.0, 22.3), 1.4, 1.4, 2.8, 8, "Mat_SteelCharcoal")
+    return t
+
+
+# ---------------------------------------------------------------------------
+# 14. Banjara Hills / Kondapur Mid-Rise Urban Apartments (~28m, 7F)
+# ---------------------------------------------------------------------------
+def build_urban_apartments(mats):
+    t = TowerBuilder("Hyd_Bldg_UrbanApartments", mats)
+    t.box((0, 0, 2.2), (26.0, 20.0, 4.4), "Mat_PrecastFacade")
+    t.box((0, 0, 15.8), (25.0, 19.0, 22.8), "Mat_HydResidentialFacade")
+    for z in (11.0, 18.0, 27.6):
+        t.box((0, 0, z), (26.4, 20.4, 0.9), "Mat_WarmPlaster")
+    for sx in (-1, 1):
+        t.box((sx * 12.8, 0, 15.8), (1.0, 19.6, 23.4), "Mat_WarmPlaster")
+        t.box((sx * 13.4, 0, 15.8), (0.35, 2.2, 20.0), "Mat_WoxsenCoral")
+    t.box((0, 2.0, 29.5), (7.0, 5.0, 3.0), "Mat_SteelCharcoal")
+    return t
+
+
 def main():
     reset_scene()
     mats = build_materials()
@@ -369,10 +525,18 @@ def main():
         build_cyber_gateway(mats),
         build_midrise_office(mats),
         build_iconic_spire(mats),
+        build_techpark_lshape(mats),
+        build_cantilever_cube(mats),
+        build_diamond_blade(mats),
+        build_emerald_residences(mats),
+        build_mall_plaza(mats),
+        build_tech_campus_block(mats),
+        build_commercial_complex(mats),
+        build_urban_apartments(mats),
     ]
     for i, b in enumerate(builders):
         obj = b.export(col)
-        obj.location = (i * 58.0, 0.0, 0.0)
+        obj.location = ((i % 5) * 58.0, (i // 5) * 58.0, 0.0)
 
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_OUT)
     print(f"[SAVED] {BLEND_OUT}")

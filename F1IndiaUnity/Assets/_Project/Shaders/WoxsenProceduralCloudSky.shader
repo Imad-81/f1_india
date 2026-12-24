@@ -1,0 +1,202 @@
+Shader "Woxsen/ProceduralCloudSky"
+{
+    Properties
+    {
+        _SkyZenithColor  ("Sky Zenith Color", Color)  = (0.435, 0.627, 0.780, 1)
+        _SkyHorizonColor ("Sky Horizon Color", Color) = (0.875, 0.796, 0.702, 1)
+        _GroundColor     ("Ground Color", Color)      = (0.620, 0.482, 0.337, 1)
+        _SunColor        ("Sun Color", Color)         = (1.000, 0.941, 0.839, 1)
+        _CloudColor      ("Cloud Lit Color", Color)   = (0.980, 0.965, 0.935, 1)
+        _CloudShadowColor("Cloud Shadow Color", Color)= (0.580, 0.660, 0.750, 1)
+        _SunSize         ("Sun Disc Size", Range(0.005, 0.12)) = 0.028
+        _SunHalo         ("Sun Halo Intensity", Range(0.0, 2.0)) = 0.42
+        _CloudCoverage   ("Cloud Coverage", Range(0.0, 1.0)) = 0.48
+        _CloudSpeed      ("Cloud Speed", Range(0.0, 0.1)) = 0.012
+        _CloudScale      ("Cloud Scale", Range(0.3, 4.0)) = 1.35
+        _NightFactor     ("Night Factor", Range(0.0, 1.0)) = 0.0
+        _Exposure        ("Exposure", Range(0.2, 3.0)) = 1.10
+    }
+
+    SubShader
+    {
+        Tags
+        {
+            "Queue" = "Background"
+            "RenderType" = "Background"
+            "PreviewType" = "Skybox"
+            "RenderPipeline" = "UniversalPipeline"
+        }
+        Cull Off
+        ZWrite Off
+
+        Pass
+        {
+            Name "ProceduralCloudSky"
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex Vert
+            #pragma fragment Frag
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            CBUFFER_START(UnityPerMaterial)
+                half4 _SkyZenithColor;
+                half4 _SkyHorizonColor;
+                half4 _GroundColor;
+                half4 _SunColor;
+                half4 _CloudColor;
+                half4 _CloudShadowColor;
+                float _SunSize;
+                float _SunHalo;
+                float _CloudCoverage;
+                float _CloudSpeed;
+                float _CloudScale;
+                float _NightFactor;
+                float _Exposure;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 dirWS      : TEXCOORD0;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            float Hash21(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            float ValueNoise(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                float2 u = f * f * (3.0 - 2.0 * f);
+                float a = Hash21(i);
+                float b = Hash21(i + float2(1.0, 0.0));
+                float c = Hash21(i + float2(0.0, 1.0));
+                float d = Hash21(i + float2(1.0, 1.0));
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            float Fbm(float2 p)
+            {
+                float sum = 0.0;
+                float amp = 0.5;
+                float2x2 rot = float2x2(0.80, -0.60, 0.60, 0.80);
+                for (int i = 0; i < 4; i++)
+                {
+                    sum += amp * ValueNoise(p);
+                    p = mul(rot, p) * 2.04 + float2(1.7, 9.2);
+                    amp *= 0.5;
+                }
+                return sum;
+            }
+
+            Varyings Vert(Attributes input)
+            {
+                Varyings o = (Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                o.dirWS = input.positionOS.xyz;
+                return o;
+            }
+
+            half4 Frag(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+
+                float3 dir = normalize(input.dirWS);
+                float3 sunDir = normalize(_MainLightPosition.xyz);
+
+                // Sky Rayleigh vertical gradient + warm horizon glow
+                float h = saturate(dir.y);
+                float gradT = pow(h, 0.55);
+                half3 skyCol = lerp(_SkyHorizonColor.rgb, _SkyZenithColor.rgb, gradT);
+
+                // Ground bounce below horizon
+                if (dir.y < 0.0)
+                {
+                    float gT = saturate(-dir.y * 4.5);
+                    skyCol = lerp(_SkyHorizonColor.rgb, _GroundColor.rgb * lerp(1.0, 0.16, _NightFactor), gT);
+                }
+
+                // Sun disc & Mie forward halo
+                float sunDot = dot(dir, sunDir);
+                float sunDisc = smoothstep(cos(_SunSize * 1.18), cos(_SunSize * 0.72), sunDot);
+                float sunHalo = pow(saturate(sunDot), 10.0) * _SunHalo + pow(saturate(sunDot), 64.0) * _SunHalo * 1.8;
+                float skyMask = smoothstep(-0.04, 0.04, dir.y);
+                float sunVis = lerp(1.0, 0.25, _NightFactor);
+
+                // Warm horizon belt facing the sun (stronger at golden hour)
+                float horizonBelt = pow(1.0 - h, 4.0) * pow(saturate(sunDot * 0.5 + 0.5), 2.5);
+                skyCol += _SunColor.rgb * horizonBelt * 0.32 * (1.0 - _NightFactor * 0.85);
+                skyCol += _SunColor.rgb * (sunHalo * 0.55 + sunDisc * 3.8) * skyMask * sunVis;
+
+                // Twinkling procedural starfield for Night preset
+                if (_NightFactor > 0.01 && dir.y > 0.02)
+                {
+                    float2 starUV = dir.xz / (dir.y + 0.35) * 115.0;
+                    float2 cell = floor(starUV);
+                    float2 gv = frac(starUV) - 0.5;
+                    float rnd = Hash21(cell);
+                    if (rnd > 0.968)
+                    {
+                        float d = length(gv);
+                        float twinkle = 0.65 + 0.35 * sin(_Time.y * (1.8 + rnd * 5.0) + rnd * 62.8);
+                        float star = smoothstep(0.16, 0.0, d) * twinkle;
+                        float starMask = smoothstep(0.05, 0.35, dir.y) * _NightFactor;
+                        skyCol += half3(0.92, 0.95, 1.0) * (star * starMask * 2.2);
+                    }
+                }
+
+                // Curved-dome multi-octave cumulus + wispy high cirrus clouds
+                if (dir.y > 0.005 && _CloudCoverage > 0.01)
+                {
+                    float2 drift = float2(_Time.y * _CloudSpeed, _Time.y * _CloudSpeed * 0.52);
+                    float2 cloudUV = dir.xz / max(dir.y + 0.16, 0.08) * _CloudScale + drift;
+
+                    float cumulus = Fbm(cloudUV);
+                    float detail = Fbm(cloudUV * 2.3 - drift * 1.4);
+                    float n = cumulus * 0.72 + detail * 0.28;
+
+                    float thresh = lerp(0.72, 0.30, _CloudCoverage);
+                    float cloudAlpha = smoothstep(thresh, thresh + 0.26, n);
+
+                    // Subtle high cirrus wisps
+                    float cirrus = Fbm(cloudUV * float2(1.1, 2.8) * 0.75 + drift * 0.35);
+                    float cirrusAlpha = smoothstep(0.58, 0.85, cirrus) * 0.32 * _CloudCoverage;
+                    float combinedAlpha = saturate(cloudAlpha + cirrusAlpha);
+
+                    // Forward-lit silver/golden rims & soft underside shading
+                    float2 sunOff = normalize(sunDir.xz + float2(1e-4, 1e-4)) * 0.14;
+                    float nTowardSun = Fbm(cloudUV + sunOff);
+                    float lightSample = saturate(0.55 + (n - nTowardSun) * 2.4);
+                    float forwardGlow = pow(saturate(sunDot), 5.0) * (1.0 - cloudAlpha * 0.55);
+
+                    half3 cloudCol = lerp(_CloudShadowColor.rgb, _CloudColor.rgb, lightSample);
+                    cloudCol += _SunColor.rgb * (forwardGlow * 0.55 * sunVis);
+
+                    // Fade clouds gracefully into horizon mist
+                    float horizonFade = smoothstep(0.01, 0.24, dir.y);
+                    skyCol = lerp(skyCol, cloudCol, combinedAlpha * horizonFade * lerp(0.92, 0.55, _NightFactor));
+                }
+
+                return half4(skyCol * _Exposure, 1.0);
+            }
+            ENDHLSL
+        }
+    }
+
+    Fallback Off
+}

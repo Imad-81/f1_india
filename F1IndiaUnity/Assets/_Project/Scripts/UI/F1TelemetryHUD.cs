@@ -128,7 +128,7 @@ namespace F1India.UI
             _camText = MakeText(topLeft, "CamText", "CAM: CHASE", 15, TextAnchor.MiddleLeft,
                 new Vector2(22, -20), new Vector2(200, 26), WoxsenPalette.RpmAmber, FontStyle.Bold,
                 null, new Vector2(0, 0.5f), new Vector2(0, 0.5f));
-            MakeText(topLeft, "ControlsHint", "WASD · SPACE Drift · SHIFT DRS · H Horn · C Cam · R Reset · 1-4 Warp",
+            MakeText(topLeft, "ControlsHint", "WASD · SPACE Drift · SHIFT DRS · H Horn · C Cam · R Reset · 1-5 Warp",
                 14, TextAnchor.MiddleLeft, new Vector2(36, -134), new Vector2(620, 26),
                 WoxsenPalette.GoalWhite, FontStyle.Normal, cgo.transform, new Vector2(0, 1), new Vector2(0, 1));
 

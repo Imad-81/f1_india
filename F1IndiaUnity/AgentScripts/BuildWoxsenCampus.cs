@@ -1058,6 +1058,15 @@ public static class BuildWoxsenCampus
                 return drop;
         }
 
+        // Smoothly flatten eastern terrain behind the NH-65 gateway so the infinite Hyderabad city grid never clips hills
+        if (x >= 1880f)
+        {
+            float flatT = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1880f, 2000f, x));
+            if (flatT >= 0.999f) return -0.15f;
+            float baseH = 0f;
+            return Mathf.Lerp(baseH, -0.15f, flatT);
+        }
+
         // Flat campus & highway pads (excluding Hostel zone so the -5m decline stays intact!)
         if (x >= -30f * S && x <= 265f * S && z >= -170f * S && z <= 58f * S) return 0f;
         if (x >= -315f * S && x <= 155f * S && z >= -730f * S && z <= -465f * S) return 0f;
@@ -1738,40 +1747,53 @@ public static class BuildWoxsenCampus
 
         PlaceFbx("Hyderabad_Gateway", "Hyderabad_City_Gateway", gwPos, gwYaw, highway, true, 1.08f);
 
-        // Build reusable tall Hyderabad skyscraper prefabs & populate eastern NH-65 skyline!
+        // Build all 14 reusable tall Hyderabad skyscraper & urban building prefabs and wire infinite procedural city!
         var hydPrefabs = BuildAndRemapHyderabadPrefabs();
         if (hydPrefabs.Count > 0)
         {
-            Transform skyRoot = new GameObject("Hyderabad_Skyline_Cluster").transform;
-            skyRoot.SetParent(highway, false);
-            Vector2 fwd = (Nh65Points[Nh65Points.Length - 1] - Nh65Points[Nh65Points.Length - 2]).normalized;
-            Vector2 right = new Vector2(fwd.y, -fwd.x);
-            var placements = new (string name, float fwdOff, float rightOff, float yaw, float sc)[]
+            var cityGo = new GameObject("Hyderabad_InfiniteCity");
+            cityGo.transform.SetParent(highway, false);
+            var gen = cityGo.AddComponent<F1India.Track.HyderabadCityGenerator>();
+            gen.CityOrigin = new Vector3(2040f, 0f, -143.55f);
+            gen.BlockSize = 140f;
+            gen.RoadWidth = 24f;
+            gen.ViewRadiusChunks = 4;
+            gen.MaxSpawnsPerFrame = 8;
+            gen.MinChunkX = 0;
+
+            List<GameObject> PickList(params string[] names)
             {
-                ("Hyd_Tower_CyberGateway",   135f,  -72f,  15f, 1.05f),
-                ("Hyd_Tower_CyberGlass",     165f,   74f, -20f, 1.05f),
-                ("Hyd_Tower_MidRiseOffice",  110f,   96f,  12f, 1.00f),
-                ("Hyd_Tower_FinancialTwin",  245f,  -88f, -12f, 1.10f),
-                ("Hyd_Tower_IconicSpire",    310f,   64f,  18f, 1.15f),
-                ("Hyd_Tower_LuxuryHighRise", 230f,  122f, -35f, 1.08f),
-                ("Hyd_Tower_CyberGlass",     355f, -110f,  42f, 1.12f),
-                ("Hyd_Tower_LuxuryHighRise", 385f,  135f,   8f, 1.02f),
-                ("Hyd_Tower_MidRiseOffice",  195f, -138f,  25f, 1.08f),
-                ("Hyd_Tower_FinancialTwin",  430f,   20f,  30f, 1.05f),
-            };
-            for (int i = 0; i < placements.Length; i++)
-            {
-                var p = placements[i];
-                if (!hydPrefabs.TryGetValue(p.name, out GameObject pf)) continue;
-                Vector2 xz = gwPos + fwd * p.fwdOff + right * p.rightOff;
-                float y = GetTerrainHeight(xz.x, xz.y) - 0.5f;
-                var inst = (GameObject)PrefabUtility.InstantiatePrefab(pf, skyRoot);
-                inst.name = $"{p.name}_{i + 1}";
-                inst.transform.position = new Vector3(xz.x, y, xz.y);
-                inst.transform.rotation = Quaternion.Euler(0f, gwYaw + p.yaw, 0f);
-                inst.transform.localScale = Vector3.one * p.sc;
-                inst.isStatic = true;
+                var list = new List<GameObject>();
+                foreach (var n in names)
+                    if (hydPrefabs.TryGetValue(n, out GameObject pf)) list.Add(pf);
+                return list;
             }
+
+            gen.SupertallPrefabs = PickList(
+                "Hyd_Tower_IconicSpire", "Hyd_Tower_FinancialTwin", "Hyd_Tower_DiamondBlade",
+                "Hyd_Tower_LuxuryHighRise", "Hyd_Tower_CyberGlass", "Hyd_Tower_CantileverCube"
+            ).ToArray();
+            gen.MidRisePrefabs = PickList(
+                "Hyd_Tower_CyberGateway", "Hyd_Tower_TechParkLShape", "Hyd_Tower_EmeraldResidences",
+                "Hyd_Tower_MidRiseOffice", "Hyd_Bldg_TechCampusBlock"
+            ).ToArray();
+            gen.CommercialInfillPrefabs = PickList(
+                "Hyd_Bldg_MallPlaza", "Hyd_Bldg_CommercialComplex", "Hyd_Bldg_UrbanApartments"
+            ).ToArray();
+
+            var treeList = new List<GameObject>();
+            foreach (var tn in new[] { "Woxsen_Tree_Palm", "Woxsen_Tree_Neem", "Woxsen_Tree_Cypress" })
+            {
+                var tp = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/{tn}.fbx");
+                if (tp != null) treeList.Add(tp);
+            }
+            gen.StreetTreePrefabs = treeList.ToArray();
+            gen.StreetLampPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/Woxsen_StreetLamp.fbx");
+
+            gen.AsphaltMat = _mats["Mat_HighwayAsphalt"];
+            gen.RoadLineMat = _mats["Mat_RoadLine"];
+            gen.SidewalkMat = _mats["Mat_RawConcrete"];
+            gen.PlazaMat = _mats["Mat_PrecastFacade"];
         }
     }
 
@@ -2105,6 +2127,7 @@ public static class BuildWoxsenCampus
 
         void AddForestTree(int type, Vector2 p, float yaw, float scale)
         {
+            if (p.x >= 1980f) return; // Keep infinite Hyderabad city grid clear of wild forest trees
             float h = GetTerrainHeight(p.x, p.y);
             float y = (h > 1f) ? h - 0.55f : h;
             Vector2 lean = new Vector2(
