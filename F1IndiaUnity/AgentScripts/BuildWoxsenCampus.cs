@@ -138,6 +138,8 @@ public static class BuildWoxsenCampus
     private static readonly Vector2 TurfsCenter = V(-66f, -578f);
     private static readonly Vector2 FootballCenter = V(38f, -586f);
     private static readonly Vector2 OvalCenter = V(-58f, -481f);
+    private static readonly Vector2 AmphitheaterPos = V(136f, -12f);
+    private const float AmphitheaterYaw = 18f;
 
     private static Dictionary<string, Material> _mats;
     private static List<Vector2[]> _allRoadsForFlattening;
@@ -256,6 +258,8 @@ public static class BuildWoxsenCampus
         Make("Mat_HedgeLush",         WoxsenPalette.HedgeLush,         0.10f);
         Make("Mat_Bougainvillea",     WoxsenPalette.Bougainvillea,     0.22f);
         Make("Mat_BarkBrown",         WoxsenPalette.BarkBrown,         0.10f);
+        Make("Mat_FlagSaffron",       WoxsenPalette.FlagSaffron,       0.32f);
+        Make("Mat_SculptureLime",     WoxsenPalette.SculptureLime,     0.42f);
         Make("Mat_AsphaltRoad",       WoxsenPalette.AsphaltRoad,       0.16f);
         Make("Mat_HighwayAsphalt",    WoxsenPalette.HighwayAsphalt,    0.18f);
         Make("Mat_RoadLine",          WoxsenPalette.RoadLine,          0.22f);
@@ -467,8 +471,12 @@ public static class BuildWoxsenCampus
                 Vector3 v10 = grid[ix + 1, iz];
                 Vector3 v01 = grid[ix, iz + 1];
                 Vector3 v11 = grid[ix + 1, iz + 1];
-                AddFlatTri(verts, cols, tris, v00, v01, v11, GetTerrainColor((v00.x + v01.x + v11.x) / 3f, (v00.z + v01.z + v11.z) / 3f));
-                AddFlatTri(verts, cols, tris, v00, v11, v10, GetTerrainColor((v00.x + v11.x + v10.x) / 3f, (v00.z + v11.z + v10.z) / 3f));
+                Vector3 c1 = (v00 + v01 + v11) / 3f;
+                Vector3 c2 = (v00 + v11 + v10) / 3f;
+                if (!InsideAmphitheaterCutout(c1.x, c1.z))
+                    AddFlatTri(verts, cols, tris, v00, v01, v11, GetTerrainColor(c1.x, c1.z));
+                if (!InsideAmphitheaterCutout(c2.x, c2.z))
+                    AddFlatTri(verts, cols, tris, v00, v11, v10, GetTerrainColor(c2.x, c2.z));
             }
         }
 
@@ -485,6 +493,18 @@ public static class BuildWoxsenCampus
         go.AddComponent<MeshFilter>().sharedMesh = m;
         go.AddComponent<MeshRenderer>().sharedMaterial = _mats["Mat_TerrainVertexColor"];
         go.AddComponent<MeshCollider>().sharedMesh = m;
+    }
+
+    private static bool InsideAmphitheaterCutout(float x, float z)
+    {
+        float dx = x - AmphitheaterPos.x;
+        float dz = z - AmphitheaterPos.y;
+        float rad = -AmphitheaterYaw * Mathf.Deg2Rad;
+        float lx = dx * Mathf.Cos(rad) - dz * Mathf.Sin(rad);
+        float lz = dx * Mathf.Sin(rad) + dz * Mathf.Cos(rad);
+        // Slightly larger than pit inner ellipse (38.2 x 29.6) while staying well inside collar skirt (55 x 44)
+        float rx = 44.0f, rz = 35.0f;
+        return (lx * lx) / (rx * rx) + (lz * lz) / (rz * rz) < 1.0f;
     }
 
     private static void AddFlatTri(List<Vector3> verts, List<Color> cols, List<int> tris, Vector3 a, Vector3 b, Vector3 c, Color col)
@@ -634,10 +654,37 @@ public static class BuildWoxsenCampus
     private static void BuildCampusLawnsAndSports(Transform sportsParent, Transform terrainParent)
     {
         var lawnBuilder = new MeshBuilder();
-        // Academic quad lawn between west spine & hangar Admin Block
-        AddRect(lawnBuilder, V(62f, -104f), new Vector2(46f, 108f), 0.06f, 0f);
-        // Sculpted entry lawn plaza east of Roundabout #1
-        AddEllipseDisc(lawnBuilder, V(118f, -20f), 42f, 26f, 24, 0.06f);
+        // Academic quad lawn between west spine & Admin Block + Arrival Mound Lawn
+        AddRect(lawnBuilder, V(56f, -104f), new Vector2(40f, 108f), 0.05f, 0f);
+        AddRect(lawnBuilder, V(60f, -20f), new Vector2(64f, 68f), 0.06f, 0f);
+
+        // Paved Arrival Promenade (leading from Roundabout #1 east road into Admin glass atrium!)
+        var plazaBuilder = new MeshBuilder();
+        var plazaAccent = new MeshBuilder();
+        AddRect(plazaBuilder, V(94f, -26f), new Vector2(28f, 74f), 0.08f, 0f);
+        AddRect(plazaAccent, V(94f, -26f), new Vector2(10f, 74f), 0.10f, 0f);
+        // Pedestrian courtyard walkways linking Admin -> VGC Library -> Ink & Water -> Kiran Bedi Hall
+        AddRect(plazaBuilder, V(118f, -110f), new Vector2(130f, 12f), 0.07f, 0f);
+        AddRect(plazaBuilder, V(172f, -110f), new Vector2(14f, 68f), 0.07f, 0f);
+        // Courtyard walkway linking 15F Hostels <-> 3F Oval <-> Turfs
+        AddRect(plazaBuilder, V(-16f, -458f), new Vector2(18f, 92f), 0.07f, 0f);
+        AddRect(plazaBuilder, V(-56f, -526f), new Vector2(60f, 12f), 0.07f, 0f);
+        CreateMeshGO("Campus_ArrivalPromenade", plazaBuilder.ToMesh("Woxsen_Promenades"), _mats["Mat_RawConcrete"], terrainParent, true);
+        CreateMeshGO("Campus_PromenadeBands", plazaAccent.ToMesh("Woxsen_PromenadeBands"), _mats["Mat_DarkConcrete"], terrainParent, false);
+
+        // Street-level zebra crosswalks & parking lot bays
+        var detailLines = new MeshBuilder();
+        AddCrosswalk(detailLines, V(26f, -55f), 90f, 16f, 4.5f, 0.21f);
+        AddCrosswalk(detailLines, V(34f, -142f), 0f, 16f, 4.5f, 0.21f);
+        AddCrosswalk(detailLines, V(-48f, -338f), 12f, 16f, 4.5f, 0.21f);
+        AddCrosswalk(detailLines, V(-72f, -448f), 14f, 16f, 4.5f, 0.21f);
+        AddCrosswalk(detailLines, V(72f, 138f), 26f, 30f, 5.0f, 0.21f);
+        // Parking stall bays beside Main Gate & Academic West Quad
+        for (int s = 0; s < 8; s++)
+            AddRect(detailLines, V(128f + s * 3.8f, 142f), new Vector2(0.28f, 7.2f), 0.16f, 26f);
+        for (int s = 0; s < 10; s++)
+            AddRect(detailLines, V(42f, -72f - s * 4.5f), new Vector2(6.8f, 0.28f), 0.16f, 0f);
+        CreateMeshGO("Campus_StreetMarkings", detailLines.ToMesh("Woxsen_StreetMarkings"), _mats["Mat_RoadLine"], terrainParent, false);
 
         // 1) CRICKET STADIUM
         var cRing = new MeshBuilder();
@@ -725,11 +772,44 @@ public static class BuildWoxsenCampus
         PlaceFbx("Woxsen_Fountain", "Fountain_1_MainRoundabout", Roundabout1Pos, 0f, academic, true);
         PlaceFbx("Woxsen_Fountain", "Fountain_2_HostelRoad", Roundabout2Pos, 0f, hostels, true);
 
-        // Stepped Curved Amphitheater NE of Roundabout #1
-        PlaceFbx("Woxsen_Amphitheater", "Woxsen_Amphitheater", V(118f, -14f), 20f, academic, true);
+        // TRUE SUNKEN Grass-and-Concrete Amphitheater NE of Roundabout #1 (rim Y=0 -> stage Y=-5.4m!)
+        PlaceFbx("Woxsen_Amphitheater", "Woxsen_Amphitheater", AmphitheaterPos, AmphitheaterYaw, academic, true);
 
-        // Iconic Airport-Hangar Admin Block (faces North/West toward Fountain #1 & Amphitheater!)
-        PlaceFbx("Woxsen_AdminBlock", "AdminBlock", V(114f, -84f), 180f, academic, true);
+        // Photo-Accurate Brutalist Glass-and-Tilted-Oval Admin Block (faces North toward Promenade & Mound Lawn!)
+        PlaceFbx("Woxsen_AdminBlock", "AdminBlock", V(114f, -86f), 0f, academic, true);
+
+        // Arrival Mound Lawn (Photo 2!): 6 flat-topped grass mounds, 7 international flagpoles & colorful head sculptures
+        var moundSpecs = new (Vector2 pos, float yaw, float sx, float sy)[]
+        {
+            (V(52f, -16f), 12f, 1.15f, 1.15f),
+            (V(68f, -28f), -25f, 1.35f, 1.30f),
+            (V(48f, -34f), 40f, 0.95f, 0.95f),
+            (V(70f, -8f), 18f, 1.05f, 0.90f),
+            (V(56f, -44f), -10f, 0.85f, 0.85f),
+            (V(74f, -44f), 32f, 1.10f, 1.05f),
+        };
+        for (int i = 0; i < moundSpecs.Length; i++)
+        {
+            var ms = moundSpecs[i];
+            var mgo = PlaceFbx("Woxsen_GrassMound", $"Arrival_GrassMound_{i + 1}", ms.pos, ms.yaw, academic, true);
+            if (mgo != null) mgo.transform.localScale = new Vector3(ms.sx, ms.sy, ms.sx);
+        }
+        // Row of 7 international flagpoles lining the NW corner of the Mound Lawn
+        PlaceFbx("Woxsen_FlagpoleRow", "Arrival_Flagpoles", V(40f, 2f), -35f, academic, false);
+        // Colorful iconic Woxsen lawn head sculptures
+        PlaceFbx("Woxsen_Sculpture_Green", "Sculpture_Green_1", V(50f, -4f), -20f, academic, true, 1.2f);
+        PlaceFbx("Woxsen_Sculpture_Coral", "Sculpture_Coral_1", V(62f, -10f), 15f, academic, true, 1.1f);
+        PlaceFbx("Woxsen_Sculpture_Dark",  "Sculpture_Dark_1",  V(76f, -18f), -12f, academic, true, 1.25f);
+        PlaceFbx("Woxsen_Sculpture_Green", "Sculpture_Green_2", V(56f, -26f), 28f, academic, true, 1.15f);
+        PlaceFbx("Woxsen_Sculpture_Dark",  "Sculpture_Dark_2",  V(46f, -22f), -8f, academic, true, 1.15f);
+
+        // Modern concrete planter benches lining Arrival Promenade & amphitheater rim
+        for (int i = 0; i < 4; i++)
+        {
+            float z = -8f - i * 16f;
+            PlaceFbx("Woxsen_PlanterBench", $"PromenadeBenchL_{i}", V(82f, z), 90f, academic, true);
+            PlaceFbx("Woxsen_PlanterBench", $"PromenadeBenchR_{i}", V(106f, z), -90f, academic, true);
+        }
 
         // Vithal Gandhi Centre (Library) + Ink & Water + Kiran Bedi Hall (with rotunda!)
         PlaceFbx("Woxsen_Library_VGC", "VithalGandhiCentre_Library", V(116f, -128f), 0f, academic, true);
@@ -1291,6 +1371,19 @@ public static class BuildWoxsenCampus
         float cs = Mathf.Cos(rad), sn = Mathf.Sin(rad);
         Vector3 Rot(float lx, float lz) => new Vector3(c.x + lx * cs - lz * sn, y, c.y + lx * sn + lz * cs);
         mb.AddQuad(Rot(-hx, -hz), Rot(-hx, hz), Rot(hx, hz), Rot(hx, -hz));
+    }
+
+    private static void AddCrosswalk(MeshBuilder mb, Vector2 c, float yawDeg, float roadWidth, float stripeLen, float y)
+    {
+        int stripes = Mathf.Max(3, Mathf.FloorToInt(roadWidth / 1.8f));
+        float rad = yawDeg * Mathf.Deg2Rad;
+        float cs = Mathf.Cos(rad), sn = Mathf.Sin(rad);
+        for (int i = 0; i < stripes; i++)
+        {
+            float offset = -roadWidth * 0.5f + (i + 0.5f) * (roadWidth / stripes);
+            Vector2 p = new Vector2(c.x + offset * cs, c.y + offset * sn);
+            AddRect(mb, p, new Vector2(0.85f, stripeLen), y, yawDeg);
+        }
     }
 
     private static void AddRectOutline(MeshBuilder mb, Vector2 c, float w, float l, float t, float y)

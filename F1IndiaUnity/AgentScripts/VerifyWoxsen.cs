@@ -52,7 +52,7 @@ public static class VerifyWoxsen
             if (rs.Length == 0) continue;
             Bounds b = rs[0].bounds;
             for (int i = 1; i < rs.Length; i++) b.Encapsulate(rs[i].bounds);
-            boundsLines.Add($"  {n}: center=({b.center.x:F0},{b.center.y:F1},{b.center.z:F0}) size=({b.size.x:F0},{b.size.y:F0},{b.size.z:F0}) minY={b.min.y:F2}");
+            boundsLines.Add($"  {n}: center=({b.center.x:F0},{b.center.y:F1},{b.center.z:F0}) size=({b.size.x:F0},{b.size.y:F0},{b.size.z:F0}) minY={b.min.y:F2} maxY={b.max.y:F2}");
         }
 
         // Check URP HDR & shadow distance

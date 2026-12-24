@@ -17,6 +17,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_HedgeLush
+    second: {fileID: 2100000, guid: 56039f11385c748ab9c52e0683ea8371, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_RawConcrete
     second: {fileID: 2100000, guid: 2ec463b112d214856abe33ac90a93b51, type: 2}
   - first:

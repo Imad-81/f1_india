@@ -27,8 +27,18 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_SolarDark
+    second: {fileID: 2100000, guid: 3b85e7a486b3742ab861fb07111553d8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_SteelCharcoal
     second: {fileID: 2100000, guid: e04a968080e514c138f4573ad6c5282b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_WarmPlaster
+    second: {fileID: 2100000, guid: e8517f09e6bcf4bebb086fa27a8a174c, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

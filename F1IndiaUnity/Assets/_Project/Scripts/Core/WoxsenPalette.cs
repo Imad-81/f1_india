@@ -53,6 +53,8 @@ namespace F1India.Core
         public static readonly Color Bougainvillea     = Hex("#C94A6A");
         public static readonly Color BarkBrown         = Hex("#5E4A3A");
         public static readonly Color GraniteRock       = Hex("#7D7971");
+        public static readonly Color FlagSaffron       = Hex("#E07A2F");
+        public static readonly Color SculptureLime     = Hex("#4F9A3C");
 
         // Lighting & atmosphere
         public static readonly Color SunKey          = Hex("#FFF0D6");

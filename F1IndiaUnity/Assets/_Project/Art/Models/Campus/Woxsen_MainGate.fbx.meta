@@ -22,6 +22,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_GoalWhite
+    second: {fileID: 2100000, guid: 4073cc292a79b46c893b84d6c5c23970, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_RawConcrete
     second: {fileID: 2100000, guid: 2ec463b112d214856abe33ac90a93b51, type: 2}
   - first:
