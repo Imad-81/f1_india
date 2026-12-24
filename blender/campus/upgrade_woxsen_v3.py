@@ -371,11 +371,11 @@ def make_main_gate_v3(mats):
                    mat_name="Mat_WoxsenCoral", facing="-Y")
     add_block_text(b, "U", center=(33.5, 1.75, 3.6), char_w=2.6, char_h=2.8, depth=0.28,
                    mat_name="Mat_WoxsenCoral", facing="+Y")
-    # Boom barriers & concrete bollards on both entry lanes
+    # Boom barriers (pedestals on median edges, arms raised strictly upright so lanes stay 100% open!) & bollards
     for sx in (-1, 1):
-        b.box((sx * 10.5, -3.5, 0.9), (0.6, 0.6, 1.8), "Mat_WoxsenCoral")
-        b.box((sx * 14.2, -3.5, 1.25), (7.6, 0.16, 0.18), "Mat_GoalWhite")
-        for bx in (sx * 18.2, sx * 19.8):
+        b.box((sx * 5.6, -3.5, 0.9), (0.6, 0.6, 1.8), "Mat_WoxsenCoral")
+        b.box((sx * 5.6, -3.5, 4.4), (0.16, 0.16, 6.2), "Mat_GoalWhite")
+        for bx in (sx * 18.6, sx * 19.8):
             b.cylinder((bx, -4.6, 0), 0.25, 0.22, 1.0, 6, "Mat_RawConcrete")
     return b
 

@@ -43,6 +43,7 @@ public static class BuildWoxsenCampus
     // Core landmarks (scaled 1.45x, Origin = Roundabout Fountain #1)
     private static readonly Vector2 MainGateJunction = V(101f, 198f);
     private static readonly Vector2 MainGateCenter = V(89f, 174f);
+    private static readonly Vector2 MainGatePos = Vector2.Lerp(MainGateJunction, V(52f, 102f), 0.245f);
     private static readonly Vector2 Roundabout1Pos = V(0f, 0f);
     private static readonly Vector2 Roundabout2Pos = V(-53f, -369f);
 
@@ -134,11 +135,11 @@ public static class BuildWoxsenCampus
         V(-91f, -516f),
     };
 
-    private static readonly Vector2 CricketCenter = V(-178f, -612f);
-    private static readonly Vector2 TurfsCenter = V(-66f, -578f);
-    private static readonly Vector2 FootballCenter = V(38f, -586f);
-    private static readonly Vector2 OvalCenter = V(-50f, -481f);
-    private static readonly Vector2 AmphitheaterPos = V(136f, -12f);
+    private static readonly Vector2 CricketCenter = V(-204f, -612f);
+    private static readonly Vector2 TurfsCenter = V(-46f, -578f);
+    private static readonly Vector2 FootballCenter = V(52f, -586f);
+    private static readonly Vector2 OvalCenter = V(-38f, -481f);
+    private static readonly Vector2 AmphitheaterPos = V(144f, 4f);
     private const float AmphitheaterYaw = 18f;
 
     private static Dictionary<string, Material> _mats;
@@ -170,7 +171,8 @@ public static class BuildWoxsenCampus
         {
             MainGateJunction, Roundabout1Pos, Roundabout2Pos,
             V(34f, -55f), V(212f, -50f), V(216f, -158f), V(34f, -155f),
-            V(-8f, -166f), V(-74f, -445f)
+            V(-8f, -166f), V(-74f, -445f),
+            V(-76f, -456f), V(-91f, -516f), V(-35f, -369f)
         };
 
         _mats = BuildAllMaterials();
@@ -390,8 +392,8 @@ public static class BuildWoxsenCampus
         }
 
         // Flat campus & highway pads (excluding Hostel zone so the -5m decline stays intact!)
-        if (x >= -30f * S && x <= 265f * S && z >= -170f * S && z <= 45f * S) return 0f;
-        if (x >= -285f * S && x <= 130f * S && z >= -730f * S && z <= -465f * S) return 0f;
+        if (x >= -30f * S && x <= 265f * S && z >= -170f * S && z <= 58f * S) return 0f;
+        if (x >= -315f * S && x <= 155f * S && z >= -730f * S && z <= -465f * S) return 0f;
         if (x >= 1020f * S && x <= 1450f * S && z >= -180f * S && z <= 120f * S) return 0f;
         if (x >= -60f * S && x <= 280f * S && z >= 110f * S && z <= 290f * S) return 0f;
         if (minRoadDist < 22f) return 0f;
@@ -443,9 +445,9 @@ public static class BuildWoxsenCampus
             return WoxsenPalette.OffroadDirt;
 
         bool inCampus =
-            (ux >= -25f && ux <= 245f && uz >= -170f && uz <= 35f) ||
+            (ux >= -25f && ux <= 245f && uz >= -170f && uz <= 52f) ||
             (ux >= -235f && ux <= 100f && uz >= -480f && uz <= -308f) ||
-            (ux >= -270f && ux <= 125f && uz >= -725f && uz <= -455f);
+            (ux >= -305f && ux <= 145f && uz >= -725f && uz <= -455f);
         if (inCampus) return WoxsenPalette.CampusLawn;
 
         float angle = 0.21f;
@@ -659,11 +661,14 @@ public static class BuildWoxsenCampus
             float segLen = Vector2.Distance(a, b);
             Vector2 dir = (b - a).normalized;
             float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
-            for (float d = 14f; d < segLen - 14f; d += spacing)
+            for (float d = 18f; d < segLen - 18f; d += spacing)
             {
                 Vector2 p = a + dir * d;
-                bool nearInter = _intersections.Any(inter => Vector2.Distance(p, inter) < 28f);
+                bool nearInter = _intersections.Any(inter => Vector2.Distance(p, inter) < 34f);
                 if (nearInter) continue;
+                if (DistToPolyline(p, OvalApron) < 10f) continue;
+                if (DistToPolyline(p, HostelEastSpur) < 11f) continue;
+                if (Vector2.Distance(p, MainGatePos) < 14f) continue;
                 medianOut.Add(new MedianSpot { Pos = p, YawDeg = yaw });
             }
         }
@@ -701,8 +706,8 @@ public static class BuildWoxsenCampus
         // Paved Arrival Promenade (leading from Roundabout #1 east road into Admin glass atrium!)
         var plazaBuilder = new MeshBuilder();
         var plazaAccent = new MeshBuilder();
-        AddRect(plazaBuilder, V(94f, -26f), new Vector2(28f, 74f), 0.08f, 0f);
-        AddRect(plazaAccent, V(94f, -26f), new Vector2(10f, 74f), 0.10f, 0f);
+        AddRect(plazaBuilder, V(94f, -18f), new Vector2(28f, 74f), 0.08f, 0f);
+        AddRect(plazaAccent, V(94f, -18f), new Vector2(10f, 74f), 0.10f, 0f);
         // Pedestrian courtyard walkways linking Admin -> VGC Library -> Ink & Water -> Kiran Bedi Hall
         AddRect(plazaBuilder, V(118f, -110f), new Vector2(130f, 12f), 0.07f, 0f);
         AddRect(plazaBuilder, V(172f, -110f), new Vector2(14f, 68f), 0.07f, 0f);
@@ -711,7 +716,7 @@ public static class BuildWoxsenCampus
         AddRect(hostelWalk, V(28f, -382f), new Vector2(16f, 130f), -4.92f, 0f);
         CreateMeshGO("Campus_HostelWalkway", hostelWalk.ToMesh("Woxsen_HostelWalkway"), _mats["Mat_RawConcrete"], terrainParent, true);
         // Walkway linking 3F Oval <-> Turfs (on Y=0 sports terrace)
-        AddRect(plazaBuilder, V(-56f, -526f), new Vector2(60f, 12f), 0.07f, 0f);
+        AddRect(plazaBuilder, V(-42f, -505f), new Vector2(36f, 10f), 0.07f, 0f);
         CreateMeshGO("Campus_ArrivalPromenade", plazaBuilder.ToMesh("Woxsen_Promenades"), _mats["Mat_RawConcrete"], terrainParent, true);
         CreateMeshGO("Campus_PromenadeBands", plazaAccent.ToMesh("Woxsen_PromenadeBands"), _mats["Mat_DarkConcrete"], terrainParent, false);
 
@@ -726,7 +731,7 @@ public static class BuildWoxsenCampus
         for (int s = 0; s < 8; s++)
             AddRect(detailLines, V(128f + s * 3.8f, 142f), new Vector2(0.28f, 7.2f), 0.16f, 26f);
         for (int s = 0; s < 10; s++)
-            AddRect(detailLines, V(42f, -72f - s * 4.5f), new Vector2(6.8f, 0.28f), 0.16f, 0f);
+            AddRect(detailLines, V(46f, -72f - s * 4.5f), new Vector2(6.8f, 0.28f), 0.16f, 0f);
         CreateMeshGO("Campus_StreetMarkings", detailLines.ToMesh("Woxsen_StreetMarkings"), _mats["Mat_RoadLine"], terrainParent, false);
 
         // 1) CRICKET STADIUM
@@ -808,8 +813,10 @@ public static class BuildWoxsenCampus
     // -----------------------------------------------------------------------
     private static void PlaceCampusLandmarks(Transform academic, Transform hostels, Transform sports, Transform highway)
     {
-        // Grand Main Gate framing the 2-lane landscaped Entrance Parkway
-        PlaceFbx("Woxsen_MainGate", "MainGate_Entrance", MainGateCenter, 206f, highway, true);
+        // Grand Main Gate framing the 2-lane landscaped Entrance Parkway (exact centerline & heading!)
+        Vector2 gateDir = (V(52f, 102f) - MainGateJunction).normalized;
+        float gateYaw = Mathf.Atan2(gateDir.x, gateDir.y) * Mathf.Rad2Deg;
+        PlaceFbx("Woxsen_MainGate", "MainGate_Entrance", MainGatePos, gateYaw, highway, true);
 
         // Roundabout Fountains
         PlaceFbx("Woxsen_Fountain", "Fountain_1_MainRoundabout", Roundabout1Pos, 0f, academic, true);
@@ -828,8 +835,8 @@ public static class BuildWoxsenCampus
             (V(68f, -28f), -25f, 1.35f, 1.30f),
             (V(48f, -34f), 40f, 0.95f, 0.95f),
             (V(70f, -8f), 18f, 1.05f, 0.90f),
-            (V(56f, -44f), -10f, 0.85f, 0.85f),
-            (V(74f, -44f), 32f, 1.10f, 1.05f),
+            (V(54f, -35f), -10f, 0.85f, 0.85f),
+            (V(72f, -34f), 32f, 1.10f, 1.05f),
         };
         for (int i = 0; i < moundSpecs.Length; i++)
         {
@@ -846,8 +853,8 @@ public static class BuildWoxsenCampus
         PlaceFbx("Woxsen_Sculpture_Green", "Sculpture_Green_2", V(56f, -26f), 28f, academic, true, 1.15f);
         PlaceFbx("Woxsen_Sculpture_Dark",  "Sculpture_Dark_2",  V(46f, -22f), -8f, academic, true, 1.15f);
 
-        // Modern concrete planter benches lining Arrival Promenade & amphitheater rim
-        for (int i = 0; i < 4; i++)
+        // Modern concrete planter benches lining Arrival Promenade (stops cleanly north of AcademicNorthBranch!)
+        for (int i = 0; i < 3; i++)
         {
             float z = -8f - i * 16f;
             PlaceFbx("Woxsen_PlanterBench", $"PromenadeBenchL_{i}", V(82f, z), 90f, academic, true);
@@ -878,12 +885,12 @@ public static class BuildWoxsenCampus
         // Campus Gazebos for architectural shade plazas
         PlaceFbx("Woxsen_Gazebo", "Gazebo_AcademicQuad", V(62f, -104f), 15f, academic, true);
         PlaceFbx("Woxsen_Gazebo", "Gazebo_HostelPlaza", V(-26f, -408f), 0f, hostels, true);
-        PlaceFbx("Woxsen_Gazebo", "Gazebo_OvalLawn", V(-20f, -482f), 25f, hostels, true);
+        PlaceFbx("Woxsen_Gazebo", "Gazebo_OvalLawn", V(-4f, -482f), 25f, hostels, true);
         PlaceFbx("Woxsen_Gazebo", "Gazebo_LeagueEntry", V(-118f, -518f), 0f, sports, true);
 
         // The League Sports Complex & SportX
-        PlaceFbx("Woxsen_SportX", "SportX_IndoorStadium", V(-66f, -674f), 0f, sports, true);
-        PlaceFbx("Woxsen_CricketPavilion", "Cricket_Pavilion", V(-178f, -700f), 0f, sports, true);
+        PlaceFbx("Woxsen_SportX", "SportX_IndoorStadium", V(-46f, -674f), 0f, sports, true);
+        PlaceFbx("Woxsen_CricketPavilion", "Cricket_Pavilion", V(-204f, -700f), 0f, sports, true);
         PlaceFbx("Woxsen_Goalpost", "Goalpost_North", new Vector2(FootballCenter.x, FootballCenter.y + 50f * S), 0f, sports, false);
         PlaceFbx("Woxsen_Goalpost", "Goalpost_South", new Vector2(FootballCenter.x, FootballCenter.y - 50f * S), 180f, sports, false);
 
@@ -912,11 +919,15 @@ public static class BuildWoxsenCampus
         PlaceFbx("Highway_Dhaba", "ZamZam_BiryaniHotel", V(448f, 158f), hwyYaw + 90f, highway, true);
         PlaceFbx("Highway_Dhaba", "Kamkole_HighwayDhaba", V(725f, 94f), hwyYaw + 90f, highway, true);
 
-        PlaceFbx("Highway_Gantry", "Gantry_WestApproach", V(-120f, 247f), hwyYaw, highway, false);
-        PlaceFbx("Highway_Gantry", "Gantry_EastExit", V(310f, 151f), hwyYaw, highway, false);
-        PlaceFbx("Highway_Gantry", "Gantry_MidHighway", V(760f, 49f), hwyYaw, highway, false);
+        Vector2 gWest = SamplePolylineAtX(Nh65Points, -120f * S, out float gWestYaw);
+        Vector2 gEast = SamplePolylineAtX(Nh65Points, 310f * S, out float gEastYaw);
+        Vector2 gMid  = SamplePolylineAtX(Nh65Points, 760f * S, out float gMidYaw);
+        Vector2 gwPos = SamplePolylineAtX(Nh65Points, 1190f * S, out float gwYaw);
+        PlaceFbx("Highway_Gantry", "Gantry_WestApproach", gWest, gWestYaw, highway, false, 1.18f);
+        PlaceFbx("Highway_Gantry", "Gantry_EastExit", gEast, gEastYaw, highway, false, 1.18f);
+        PlaceFbx("Highway_Gantry", "Gantry_MidHighway", gMid, gMidYaw, highway, false, 1.18f);
 
-        PlaceFbx("Hyderabad_Gateway", "Hyderabad_City_Gateway", V(1190f, -48f), hwyYaw, highway, true);
+        PlaceFbx("Hyderabad_Gateway", "Hyderabad_City_Gateway", gwPos, gwYaw, highway, true, 1.08f);
     }
 
     // -----------------------------------------------------------------------
@@ -924,16 +935,19 @@ public static class BuildWoxsenCampus
     // -----------------------------------------------------------------------
     private static void PopulateRoadMedians(List<MedianSpot> nh65, List<MedianSpot> parkway, List<MedianSpot> campus, Transform props)
     {
-        // NH-65 highway median: dense lush hedges + flowering bougainvillea + double-arm streetlamps
+        // NH-65 highway median: dense lush hedges + flowering bougainvillea + double-arm streetlamps (strictly inside 3.2m median!)
         for (int i = 0; i < nh65.Count; i++)
         {
             var s = nh65[i];
             if (i % 3 == 0)
-                PlaceFbx("Woxsen_StreetLamp", $"HwyLamp_{i}", s.Pos, s.YawDeg, props, false);
+                PlaceFbx("Woxsen_StreetLamp", $"HwyLamp_{i}", s.Pos, s.YawDeg + 90f, props, false);
             else if (i % 2 == 0)
-                PlaceFbx("Woxsen_BushHedge", $"HwyHedge_{i}", s.Pos, s.YawDeg + 90f, props, false, 1.05f);
+            {
+                var h = PlaceFbx("Woxsen_BushHedge", $"HwyHedge_{i}", s.Pos, s.YawDeg + 90f, props, false, 1.0f);
+                if (h != null) h.transform.localScale = new Vector3(1.05f, 0.95f, 0.68f);
+            }
             else
-                PlaceFbx("Woxsen_FloweringBush", $"HwyFlower_{i}", s.Pos, s.YawDeg, props, false, 1.1f);
+                PlaceFbx("Woxsen_FloweringBush", $"HwyFlower_{i}", s.Pos, s.YawDeg, props, false, 0.60f);
         }
 
         // Main Entrance Parkway wide green median: double rows of hedges, flowering bushes, palms & cypresses!
@@ -942,29 +956,34 @@ public static class BuildWoxsenCampus
             var s = parkway[i];
             float rad = s.YawDeg * Mathf.Deg2Rad;
             Vector2 perp = new Vector2(-Mathf.Cos(rad), Mathf.Sin(rad));
-            PlaceFbx("Woxsen_BushHedge", $"PkwyHedgeL_{i}", s.Pos - perp * 4.2f, s.YawDeg + 90f, props, false, 1.0f);
-            PlaceFbx("Woxsen_BushHedge", $"PkwyHedgeR_{i}", s.Pos + perp * 4.2f, s.YawDeg + 90f, props, false, 1.0f);
+            var hL = PlaceFbx("Woxsen_BushHedge", $"PkwyHedgeL_{i}", s.Pos - perp * 3.8f, s.YawDeg + 90f, props, false, 1.0f);
+            if (hL != null) hL.transform.localScale = new Vector3(1.0f, 0.95f, 0.78f);
+            var hR = PlaceFbx("Woxsen_BushHedge", $"PkwyHedgeR_{i}", s.Pos + perp * 3.8f, s.YawDeg + 90f, props, false, 1.0f);
+            if (hR != null) hR.transform.localScale = new Vector3(1.0f, 0.95f, 0.78f);
             if (i % 2 == 0)
             {
                 PlaceFbx("Woxsen_Tree_Palm", $"PkwyPalm_{i}", s.Pos, (i * 47f) % 360f, props, false, 1.05f);
             }
             else
             {
-                PlaceFbx("Woxsen_FloweringBush", $"PkwyFlower_{i}", s.Pos, (i * 73f) % 360f, props, false, 1.25f);
+                PlaceFbx("Woxsen_FloweringBush", $"PkwyFlower_{i}", s.Pos, (i * 73f) % 360f, props, false, 1.15f);
                 PlaceFbx("Woxsen_StreetLamp", $"PkwyLamp_{i}", s.Pos + perp * 1.6f, s.YawDeg + 90f, props, false);
             }
         }
 
-        // Primary 2-lane campus roads: continuous green bush median + rhythmic flowering shrubs & lamps
+        // Primary 2-lane campus roads: continuous green bush median + rhythmic flowering shrubs & lamps (strictly inside 3.0m median!)
         for (int i = 0; i < campus.Count; i++)
         {
             var s = campus[i];
             if (i % 4 == 0)
                 PlaceFbx("Woxsen_StreetLamp", $"CampLamp_{i}", s.Pos, s.YawDeg + 90f, props, false, 0.9f);
             if (i % 2 == 0)
-                PlaceFbx("Woxsen_BushHedge", $"CampHedge_{i}", s.Pos, s.YawDeg + 90f, props, false, 0.95f);
+            {
+                var h = PlaceFbx("Woxsen_BushHedge", $"CampHedge_{i}", s.Pos, s.YawDeg + 90f, props, false, 1.0f);
+                if (h != null) h.transform.localScale = new Vector3(0.92f, 0.90f, 0.62f);
+            }
             else
-                PlaceFbx("Woxsen_FloweringBush", $"CampFlower_{i}", s.Pos, (i * 61f) % 360f, props, false, 0.92f);
+                PlaceFbx("Woxsen_FloweringBush", $"CampFlower_{i}", s.Pos, (i * 61f) % 360f, props, false, 0.54f);
         }
     }
 
@@ -983,24 +1002,29 @@ public static class BuildWoxsenCampus
         for (int i = 1; i <= 3; i++)
             PlaceFbx("Woxsen_CompoundWall", $"Wall_East_{i}", MainGateCenter + wallDir * (44f + i * 24f), wallYaw, highway, true);
 
-        // Outer Avenue Trees framing Entrance Parkway
-        for (int i = 1; i <= 9; i++)
+        // Outer Avenue Trees framing Entrance Parkway (exact perpendicular, 25.5m outside 34m parkway!)
+        Vector2 pkwyDir = (V(12f, 23f) - MainGatePos).normalized;
+        Vector2 pkwyPerp = new Vector2(-pkwyDir.y, pkwyDir.x);
+        for (int i = 2; i <= 9; i++)
         {
             float t = i / 10f;
-            Vector2 p = Vector2.Lerp(MainGateCenter, V(12f, 23f), t);
-            Vector2 perp = new Vector2(-0.89f, 0.45f);
+            Vector2 p = Vector2.Lerp(MainGatePos, V(12f, 23f), t);
             string treeType = (i % 2 == 0) ? "Woxsen_Tree_Cypress" : "Woxsen_Tree_Palm";
-            PlaceFbx(treeType, $"AveTreeL_{i}", p - perp * 19.5f, (float)rng.NextDouble() * 360f, props, false, 1.0f);
-            PlaceFbx(treeType, $"AveTreeR_{i}", p + perp * 19.5f, (float)rng.NextDouble() * 360f, props, false, 1.0f);
+            Vector2 pL = p - pkwyPerp * 25.5f;
+            Vector2 pR = p + pkwyPerp * 25.5f;
+            if (!IsOnAnyRoad(pL, 5f))
+                PlaceFbx(treeType, $"AveTreeL_{i}", pL, (float)rng.NextDouble() * 360f, props, false, 1.0f);
+            if (!IsOnAnyRoad(pR, 5f))
+                PlaceFbx(treeType, $"AveTreeR_{i}", pR, (float)rng.NextDouble() * 360f, props, false, 1.0f);
         }
 
-        // Lush green tree grove between Oval, East 15F Hostels, and Turfs (visible in satellite zoom!)
+        // Lush green tree grove north of Turfs/Football between East Hostels and The Oval (strictly clear of courts & roads!)
         for (int i = 0; i < 32; i++)
         {
-            float x = Mathf.Lerp(-26f, 20f, (float)rng.NextDouble()) * S;
-            float z = Mathf.Lerp(-535f, -478f, (float)rng.NextDouble()) * S;
+            float x = Mathf.Lerp(-22f, 52f, (float)rng.NextDouble()) * S;
+            float z = Mathf.Lerp(-512f, -456f, (float)rng.NextDouble()) * S;
             Vector2 p = new Vector2(x, z);
-            if (IsOnAnyRoad(p, 10f)) continue;
+            if (IsOnAnyRoad(p, 14f) || IsOnAnySportsCourt(p, 14f) || Vector2.Distance(p, OvalCenter) < 46f) continue;
             string t = (i % 4 == 0) ? "Woxsen_Tree_Banyan" : (i % 2 == 0 ? "Woxsen_Tree_Neem" : "Woxsen_Tree_Cypress");
             PlaceFbx(t, $"Grove_Oval_{i}", p, (float)rng.NextDouble() * 360f, props, false, 0.85f + (float)rng.NextDouble() * 0.4f);
         }
@@ -1010,7 +1034,7 @@ public static class BuildWoxsenCampus
         {
             float a = i * (360f / 12f) * Mathf.Deg2Rad;
             Vector2 p = OvalCenter + new Vector2(Mathf.Cos(a) * 40f, Mathf.Sin(a) * 28f);
-            if (!IsOnAnyRoad(p, 6f))
+            if (!IsOnAnyRoad(p, 10f) && !IsOnAnySportsCourt(p, 10f))
                 PlaceFbx(i % 2 == 0 ? "Woxsen_Tree_Palm" : "Woxsen_FloweringBush", $"OvalRim_{i}", p, (float)rng.NextDouble() * 360f, props, false, 1.0f);
         }
 
@@ -1069,14 +1093,24 @@ public static class BuildWoxsenCampus
         }
     }
 
+    private static bool IsOnAnySportsCourt(Vector2 p, float margin)
+    {
+        if (Vector2.Distance(p, CricketCenter) < 76f * S + margin) return true;
+        if (Mathf.Abs(p.x - CricketCenter.x) < 28f + margin && Mathf.Abs(p.y - (-700f * S)) < 12f + margin) return true;
+        if (Mathf.Abs(p.x - TurfsCenter.x) < 29f * S + margin && Mathf.Abs(p.y - TurfsCenter.y) < 68f * S + margin) return true;
+        if (Mathf.Abs(p.x - TurfsCenter.x) < 36f + margin && Mathf.Abs(p.y - (-674f * S)) < 22f + margin) return true;
+        Vector2 fbSouth = new Vector2(FootballCenter.x, FootballCenter.y - 44f * S);
+        Vector2 fbNorth = new Vector2(FootballCenter.x, FootballCenter.y + 44f * S);
+        if (DistToSegment(p, fbSouth, fbNorth) < 52f * S + margin) return true;
+        return false;
+    }
+
     private static bool IsInsideBlockedZone(Vector2 p)
     {
         float ux = p.x / S, uz = p.y / S;
-        if (ux >= 45f && ux <= 265f && uz >= -170f && uz <= 25f) return true;
+        if (IsOnAnySportsCourt(p, 16f)) return true;
+        if (ux >= 45f && ux <= 265f && uz >= -170f && uz <= 60f) return true;
         if (ux >= -235f && ux <= 105f && uz >= -505f && uz <= -305f) return true;
-        if (Vector2.Distance(p, CricketCenter) < 92f * S) return true;
-        if (ux >= -108f && ux <= -20f && uz >= -715f && uz <= -490f) return true;
-        if (ux >= -24f && ux <= 100f && uz >= -705f && uz <= -475f) return true;
         if (ux >= -35f && ux <= 260f && uz >= 108f && uz <= 275f) return true;
         if (Vector2.Distance(p, Roundabout1Pos) < 42f) return true;
         if (Vector2.Distance(p, Roundabout2Pos) < 34f) return true;
@@ -1089,11 +1123,33 @@ public static class BuildWoxsenCampus
     {
         foreach (var r in _allRoadsForFlattening)
         {
-            float halfW = (r == Nh65Points) ? 20f : (r == EntranceAvenue ? 20f : 13.5f);
+            float halfW = (r == Nh65Points) ? 17f
+                        : (r == EntranceAvenue ? 17.5f
+                        : (r == OvalApron ? 6.5f : 11f));
             if (DistToPolyline(p, r) < halfW + clearance) return true;
         }
-        if (DistToPolyline(p, HostelEastSpur) < 9.5f + clearance) return true;
+        if (DistToPolyline(p, HostelEastSpur) < 7f + clearance) return true;
+        if (Vector2.Distance(p, Roundabout1Pos) < 37f + clearance) return true;
+        if (Vector2.Distance(p, Roundabout2Pos) < 30f + clearance) return true;
         return false;
+    }
+
+    private static Vector2 SamplePolylineAtX(Vector2[] pts, float targetX, out float segYawDeg)
+    {
+        for (int i = 0; i < pts.Length - 1; i++)
+        {
+            Vector2 a = pts[i], b = pts[i + 1];
+            if ((targetX >= a.x && targetX <= b.x) || (targetX <= a.x && targetX >= b.x))
+            {
+                float t = Mathf.Abs(b.x - a.x) < 1e-5f ? 0f : (targetX - a.x) / (b.x - a.x);
+                Vector2 dir = (b - a).normalized;
+                segYawDeg = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
+                return Vector2.Lerp(a, b, t);
+            }
+        }
+        Vector2 fallbackDir = (pts[1] - pts[0]).normalized;
+        segYawDeg = Mathf.Atan2(fallbackDir.x, fallbackDir.y) * Mathf.Rad2Deg;
+        return pts[0];
     }
 
     private static GameObject PlaceFbx(string fbxName, string objName, Vector2 posXZ, float yawDeg, Transform parent, bool addCollider, float scale = 1f)
