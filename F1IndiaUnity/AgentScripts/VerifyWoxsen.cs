@@ -84,7 +84,7 @@ public static class VerifyWoxsen
         cam.transform.LookAt(new Vector3(tx, ty, tz));
         cam.fieldOfView = fov;
         cam.nearClipPlane = 0.5f;
-        cam.farClipPlane = 3800f;
+        cam.farClipPlane = 4800f;
         return $"cam -> pos({px},{py},{pz}) look({tx},{ty},{tz}) fov={fov}";
     }
 

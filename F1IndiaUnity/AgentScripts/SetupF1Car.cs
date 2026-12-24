@@ -64,7 +64,7 @@ public static class SetupF1Car
             cgo.AddComponent<AudioListener>();
         }
         mainCam.nearClipPlane = 0.35f;
-        mainCam.farClipPlane = 3800f;
+        mainCam.farClipPlane = 4800f;
         var uacd = mainCam.GetComponent<UniversalAdditionalCameraData>() ?? mainCam.gameObject.AddComponent<UniversalAdditionalCameraData>();
         uacd.renderPostProcessing = true;
         var brain = mainCam.GetComponent<CinemachineBrain>() ?? mainCam.gameObject.AddComponent<CinemachineBrain>();
@@ -88,7 +88,7 @@ public static class SetupF1Car
         cmChase.Target.TrackingTarget = chaseProxy;
         cmChase.Lens.FieldOfView = 56f;
         cmChase.Lens.NearClipPlane = 0.35f;
-        cmChase.Lens.FarClipPlane = 3800f;
+        cmChase.Lens.FarClipPlane = 4800f;
         cmChase.Priority = 20;
         var chaseFollow = cmChaseGo.AddComponent<CinemachineFollow>();
         chaseFollow.FollowOffset = new Vector3(0f, 2.35f, -6.5f);
@@ -111,7 +111,7 @@ public static class SetupF1Car
         cmTCam.Target.TrackingTarget = tCamAnchor;
         cmTCam.Lens.FieldOfView = 64f;
         cmTCam.Lens.NearClipPlane = 0.25f;
-        cmTCam.Lens.FarClipPlane = 3800f;
+        cmTCam.Lens.FarClipPlane = 4800f;
         cmTCam.Priority = 10;
         var tFollow = cmTCamGo.AddComponent<CinemachineHardLockToTarget>();
         cmTCamGo.AddComponent<CinemachineSameAsFollowTarget>();
@@ -129,7 +129,7 @@ public static class SetupF1Car
         cmNose.Target.TrackingTarget = noseAnchor;
         cmNose.Lens.FieldOfView = 68f;
         cmNose.Lens.NearClipPlane = 0.25f;
-        cmNose.Lens.FarClipPlane = 3800f;
+        cmNose.Lens.FarClipPlane = 4800f;
         cmNose.Priority = 10;
         cmNoseGo.AddComponent<CinemachineHardLockToTarget>();
         cmNoseGo.AddComponent<CinemachineSameAsFollowTarget>();
