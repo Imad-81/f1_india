@@ -1,0 +1,50 @@
+# Unity generated folders (project lives in F1IndiaUnity/)
+F1IndiaUnity/[Ll]ibrary/
+F1IndiaUnity/[Tt]emp/
+F1IndiaUnity/[Oo]bj/
+F1IndiaUnity/[Bb]uild/
+F1IndiaUnity/[Bb]uilds/
+F1IndiaUnity/[Ll]ogs/
+F1IndiaUnity/[Uu]ser[Ss]ettings/
+F1IndiaUnity/MemoryCaptures/
+F1IndiaUnity/Recordings/
+
+# Visual Studio / Rider / Unity auto-generated files
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+crashlytics-build.properties
+
+# Packaged outputs
+*.apk
+*.aab
+*.unitypackage
+*.app
+
+# Blender backups
+*.blend1
+*.blend2
+*.blend@
+
+# Build artifacts
+builds/
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.vscode/
