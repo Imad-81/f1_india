@@ -152,10 +152,33 @@ public static class SetupF1Car
 
     private static Dictionary<string, Material> EnsureCarMaterials()
     {
+        const string texDir = "Assets/_Project/Art/GeneratedTextures";
         var dict = new Dictionary<string, Material>();
         Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
 
-        void Ensure(string name, Color col, float smooth, float metal, Color? em = null)
+        void ApplyPbrSet(Material m, string baseName, float bumpScale, float aoStrength, float tile)
+        {
+            var alb = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texDir}/{baseName}_Albedo.png");
+            var nrm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texDir}/{baseName}_Normal.png");
+            var rgh = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texDir}/{baseName}_Roughness.png");
+            var ao  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texDir}/{baseName}_AO.png");
+            Vector2 sc = Vector2.one * tile;
+
+            if (alb != null) { m.SetTexture("_BaseMap", alb); m.SetTextureScale("_BaseMap", sc); }
+            if (nrm != null) { m.EnableKeyword("_NORMALMAP"); m.SetTexture("_BumpMap", nrm); m.SetFloat("_BumpScale", bumpScale); m.SetTextureScale("_BumpMap", sc); }
+            if (rgh != null)
+            {
+                m.EnableKeyword("_METALLICSPECGLOSSMAP");
+                m.SetTexture("_MetallicGlossMap", rgh);
+                m.SetTextureScale("_MetallicGlossMap", sc);
+                if (m.HasProperty("_SmoothnessTextureChannel")) m.SetFloat("_SmoothnessTextureChannel", 0f);
+                m.SetFloat("_Smoothness", 1.0f);
+            }
+            if (ao != null) { m.EnableKeyword("_OCCLUSIONMAP"); m.SetTexture("_OcclusionMap", ao); m.SetFloat("_OcclusionStrength", aoStrength); m.SetTextureScale("_OcclusionMap", sc); }
+        }
+
+        void Ensure(string name, Color col, float smooth, float metal, Color? em = null,
+                    string pbrBase = null, float bumpScale = 0.45f, float aoStrength = 0.8f, float tile = 1.5f)
         {
             string path = $"{MatDir}/{name}.mat";
             Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -164,24 +187,32 @@ public static class SetupF1Car
                 m = new Material(urpLit) { name = name };
                 AssetDatabase.CreateAsset(m, path);
             }
+            else m.shader = urpLit;
+
             m.SetColor("_BaseColor", col);
             m.SetFloat("_Smoothness", smooth);
             m.SetFloat("_Metallic", metal);
+            m.enableInstancing = true;
+
+            if (!string.IsNullOrEmpty(pbrBase))
+                ApplyPbrSet(m, pbrBase, bumpScale, aoStrength, tile);
+
             if (em.HasValue)
             {
                 m.EnableKeyword("_EMISSION");
                 m.SetColor("_EmissionColor", em.Value * 3.0f);
             }
+            else m.DisableKeyword("_EMISSION");
             EditorUtility.SetDirty(m);
             dict[name] = m;
         }
 
-        Ensure("Mat_WoxsenCoral",   WoxsenPalette.WoxsenCoral,   0.62f, 0.18f);
-        Ensure("Mat_GoalWhite",     WoxsenPalette.GoalWhite,     0.60f, 0.08f);
-        Ensure("Mat_CarbonFiber",   WoxsenPalette.CarbonFiber,   0.46f, 0.25f);
-        Ensure("Mat_TireRubber",    WoxsenPalette.TireRubber,    0.10f, 0.0f);
-        Ensure("Mat_AlloyRim",      WoxsenPalette.AlloyRim,      0.72f, 0.80f);
-        Ensure("Mat_SteelCharcoal", WoxsenPalette.SteelCharcoal, 0.50f, 0.72f);
+        Ensure("Mat_WoxsenCoral",   WoxsenPalette.WoxsenCoral,   0.66f, 0.22f);
+        Ensure("Mat_GoalWhite",     WoxsenPalette.GoalWhite,     0.64f, 0.10f);
+        Ensure("Mat_CarbonFiber",   WoxsenPalette.CarbonFiber,   0.46f, 0.25f, null, "Tex_CarbonWeave",  0.55f, 0.85f, 2.0f);
+        Ensure("Mat_TireRubber",    WoxsenPalette.TireRubber,    0.10f, 0.0f,  null, "Tex_TireTread",    0.60f, 0.85f, 1.5f);
+        Ensure("Mat_AlloyRim",      WoxsenPalette.AlloyRim,      0.72f, 0.80f, null, "Tex_BrushedMetal", 0.35f, 0.75f, 1.5f);
+        Ensure("Mat_SteelCharcoal", WoxsenPalette.SteelCharcoal, 0.50f, 0.72f, null, "Tex_BrushedMetal", 0.35f, 0.75f, 1.5f);
         Ensure("Mat_GlazingTeal",   WoxsenPalette.GlazingTeal,   0.88f, 0.30f);
         Ensure("Mat_BrakeGlow",     WoxsenPalette.BrakeGlow,     0.60f, 0f, WoxsenPalette.BrakeGlow);
 
@@ -199,6 +230,7 @@ public static class SetupF1Car
             imp.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
             imp.materialLocation = ModelImporterMaterialLocation.InPrefab;
             bool changed = false;
+            bool needsUvs = false;
             foreach (var obj in AssetDatabase.LoadAllAssetsAtPath(path))
             {
                 if (obj is Material sub && mats.TryGetValue(sub.name, out Material pm))
@@ -206,8 +238,12 @@ public static class SetupF1Car
                     imp.AddRemap(new AssetImporter.SourceAssetIdentifier(sub), pm);
                     changed = true;
                 }
+                else if (obj is Mesh mesh && (mesh.uv == null || mesh.uv.Length == 0 || mesh.tangents == null || mesh.tangents.Length == 0))
+                {
+                    needsUvs = true;
+                }
             }
-            if (changed) imp.SaveAndReimport();
+            if (changed || needsUvs) imp.SaveAndReimport();
         }
     }
 

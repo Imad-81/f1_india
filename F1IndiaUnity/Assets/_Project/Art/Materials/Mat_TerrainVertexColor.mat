@@ -52,7 +52,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _SpecGlossMap:
-        m_Texture: {fileID: 0}
+        m_Texture: {fileID: 2800000, guid: 231b17244e8734d78b98e7808475ad56, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
@@ -61,7 +61,7 @@ Material:
     - _AlphaToMask: 0
     - _Blend: 0
     - _BlendOp: 0
-    - _BumpScale: 0.35
+    - _BumpScale: 0.55
     - _CameraFadingEnabled: 0
     - _CameraFarFadeDistance: 2
     - _CameraNearFadeDistance: 1
@@ -81,7 +81,7 @@ Material:
     - _QueueOffset: 0
     - _ReceiveFog: 1
     - _ReceiveShadows: 1
-    - _Smoothness: 0.06
+    - _Smoothness: 1
     - _SmoothnessSource: 0
     - _SoftParticlesEnabled: 0
     - _SoftParticlesFarFadeDistance: 1
@@ -98,6 +98,6 @@ Material:
     - _Color: {r: 0.9254902, g: 0.91764706, b: 0.8862745, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _SoftParticleFadeParams: {r: 0, g: 0, b: 0, a: 0}
-    - _SpecColor: {r: 1, g: 1, b: 1, a: 1}
+    - _SpecColor: {r: 0.15196079, g: 0.16960785, b: 0.19313726, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

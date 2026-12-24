@@ -6,17 +6,24 @@ namespace F1India.Editor
 {
     /// <summary>
     /// Automatically assigns world-meter box-projected UVs and tangents to all
-    /// Woxsen campus FBX models (which are exported from Blender without UVs),
-    /// enabling seamless procedural albedo + normal maps without stretching.
+    /// Woxsen campus and F1 car FBX models (exported from Blender without UVs),
+    /// enabling seamless procedural Albedo + Normal + Roughness + AO maps.
     /// </summary>
     public sealed class WoxsenBoxUvPostprocessor : AssetPostprocessor
     {
         private const string CampusModelsPrefix = "Assets/_Project/Art/Models/Campus/";
-        private const float UvScale = 0.20f; // 1 UV tile = 5m x 5m
+        private const string CarModelsPrefix = "Assets/_Project/Art/Models/Cars/";
 
         private void OnPostprocessModel(GameObject g)
         {
-            if (g == null || !assetPath.StartsWith(CampusModelsPrefix, StringComparison.OrdinalIgnoreCase))
+            if (g == null) return;
+
+            float uvScale;
+            if (assetPath.StartsWith(CampusModelsPrefix, StringComparison.OrdinalIgnoreCase))
+                uvScale = 0.20f; // 1 tile = 5m x 5m
+            else if (assetPath.StartsWith(CarModelsPrefix, StringComparison.OrdinalIgnoreCase))
+                uvScale = 1.60f; // 1 tile = 0.625m x 0.625m (carbon weave, tire tread, brushed rims)
+            else
                 return;
 
             foreach (var mf in g.GetComponentsInChildren<MeshFilter>(true))
@@ -42,11 +49,11 @@ namespace F1India.Editor
                     float az = Mathf.Abs(n.z);
 
                     if (ay >= ax && ay >= az)
-                        uvs[i] = new Vector2(v.x, v.z) * UvScale;
+                        uvs[i] = new Vector2(v.x, v.z) * uvScale;
                     else if (ax >= az)
-                        uvs[i] = new Vector2(v.z, v.y) * UvScale;
+                        uvs[i] = new Vector2(v.z, v.y) * uvScale;
                     else
-                        uvs[i] = new Vector2(v.x, v.y) * UvScale;
+                        uvs[i] = new Vector2(v.x, v.y) * uvScale;
                 }
 
                 mesh.uv = uvs;
