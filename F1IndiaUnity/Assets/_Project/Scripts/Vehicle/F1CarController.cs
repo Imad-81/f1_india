@@ -151,11 +151,30 @@ namespace F1India.Vehicle
             OnToastEvent?.Invoke("HORN OK PLEASE", "AIRHORN");
         }
 
+        public void TriggerToast(string message, string tag = "INFO")
+        {
+            OnToastEvent?.Invoke(message, tag);
+        }
+
+        public void ApplyBoost(float deltaSpeedMs, string toastTitle = "DRS BOOST!")
+        {
+            float maxBoostMs = (DrsTopSpeedKmh + 40f) / 3.6f;
+            float curFwd = Mathf.Max(0f, Vector3.Dot(_rb.linearVelocity, transform.forward));
+            float targetFwd = Mathf.Min(maxBoostMs, curFwd + deltaSpeedMs);
+            _rb.linearVelocity += transform.forward * (targetFwd - curFwd);
+            ImpulseSource?.GenerateImpulse(transform.forward * -0.45f);
+            OnToastEvent?.Invoke(toastTitle, "BOOST");
+        }
+
         public void WarpTo(Vector3 pos, float yawDeg, string zoneToast = null)
         {
             var hyd = FindAnyObjectByType<F1India.Track.HyderabadCityGenerator>();
             if (hyd != null && pos.x > hyd.CityOrigin.x - 200f)
+            {
                 hyd.ForceSyncAround(pos, 2);
+                float roadY = hyd.SampleRoadHeight(pos);
+                if (pos.y < roadY + 0.7f) pos.y = roadY + 0.7f;
+            }
 
             _rb.linearVelocity = Vector3.zero;
             _rb.angularVelocity = Vector3.zero;
@@ -233,7 +252,7 @@ namespace F1India.Vehicle
             else if (kb.digit4Key.wasPressedThisFrame)
                 WarpTo(new Vector3(235f, 0.9f, 250f), 103f, "NH-65 -> HYDERABAD");
             else if (kb.digit5Key.wasPressedThisFrame)
-                WarpTo(new Vector3(2320f, 0.85f, -143.55f), 90f, "HYDERABAD INFINITE CITY");
+                WarpTo(new Vector3(2055f, 0.85f, -143.55f), 90f, "HYDERABAD STREET CIRCUIT");
         }
 
         private void FixedUpdate()
@@ -398,7 +417,7 @@ namespace F1India.Vehicle
             if (objName.Contains("Highway") || objName.Contains("CampusRoads") ||
                 objName.Contains("Promenade") || objName.Contains("Curb") ||
                 objName.Contains("Turfs_BasePad") || objName.Contains("Amphitheater") ||
-                objName.Contains("Hyderabad_CityRoad"))
+                objName.Contains("Hyderabad_CityRoad") || objName.Contains("Hyderabad_Flyover"))
                 return DriveSurface.Asphalt;
 
             if (objName.Contains("Offroad_DirtShortcut") || objName.Contains("Cricket_OuterRing") ||

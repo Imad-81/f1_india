@@ -1,6 +1,9 @@
+using F1India.Rendering;
 using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace F1India.Vehicle
 {
@@ -30,6 +33,8 @@ namespace F1India.Vehicle
         };
 
         private float _proxyYaw;
+        private ChromaticAberration _chromatic;
+        private float _vibPhase;
 
         private void Start()
         {
@@ -42,6 +47,9 @@ namespace F1India.Vehicle
                     ChaseProxy.rotation = Quaternion.Euler(0f, _proxyYaw, 0f);
                 }
             }
+            var vol = FindFirstObjectByType<Volume>();
+            if (vol != null && vol.sharedProfile != null)
+                vol.sharedProfile.TryGet(out _chromatic);
             ApplyMode(0);
         }
 
@@ -53,10 +61,26 @@ namespace F1India.Vehicle
             if (kb != null && kb.cKey.wasPressedThisFrame)
                 CycleCamera();
 
-            // Smooth yaw-damped follow proxy so slides/drifts look cinematic and never whip abruptly
+            // Smooth yaw-damped follow proxy + speed/surface micro-vibration (NO motion blur)
             if (ChaseProxy != null)
             {
-                ChaseProxy.position = Car.transform.position;
+                Vector3 proxyPos = Car.transform.position;
+                if (Car.IsGrounded)
+                {
+                    float speedT = Mathf.Clamp01(Car.SpeedKmh / 280f);
+                    float vibAmp = 0f;
+                    if (Car.CurrentSurface != DriveSurface.Asphalt && Car.SpeedKmh > 18f)
+                        vibAmp = 0.045f * Mathf.Clamp01(Car.SpeedKmh / 90f);
+                    else if (Car.SpeedKmh > 140f)
+                        vibAmp = 0.015f * Mathf.InverseLerp(140f, 320f, Car.SpeedKmh);
+                    if (vibAmp > 0.0005f)
+                    {
+                        _vibPhase += Time.deltaTime * (38f + speedT * 26f);
+                        proxyPos.y += Mathf.Sin(_vibPhase * 1.3f) * vibAmp;
+                        proxyPos.x += Mathf.Cos(_vibPhase * 2.1f) * vibAmp * 0.45f;
+                    }
+                }
+                ChaseProxy.position = proxyPos;
                 float targetYaw = Car.transform.eulerAngles.y;
                 if (Car.ForwardSpeedMs > 8f)
                 {
@@ -81,6 +105,15 @@ namespace F1India.Vehicle
                 var lens = ChaseCam.Lens;
                 lens.FieldOfView = Mathf.Lerp(lens.FieldOfView, targetFov, Time.deltaTime * 6f);
                 ChaseCam.Lens = lens;
+            }
+
+            // Speed-coupled subtle chromatic aberration punch (never motion blur!)
+            if (_chromatic != null)
+            {
+                float speedT = Mathf.Clamp01(Car.SpeedKmh / 320f);
+                float drsBonus = Car.IsDrsActive ? 0.03f : 0f;
+                float targetCa = Mathf.Clamp(speedT * 0.11f + drsBonus, 0f, 0.14f);
+                _chromatic.intensity.Override(Mathf.Lerp(_chromatic.intensity.value, targetCa, Time.deltaTime * 8f));
             }
         }
 

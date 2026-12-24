@@ -1,11 +1,14 @@
 using System.Collections.Generic;
+using System.IO;
 using F1India.Core;
+using F1India.Rendering;
 using F1India.UI;
 using F1India.Vehicle;
 using Unity.Cinemachine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 /// <summary>
@@ -114,7 +117,7 @@ public static class SetupF1Car
         cmTCam.Lens.FarClipPlane = 4800f;
         cmTCam.Priority = 10;
         var tFollow = cmTCamGo.AddComponent<CinemachineHardLockToTarget>();
-        cmTCamGo.AddComponent<CinemachineSameAsFollowTarget>();
+        cmTCamGo.AddComponent<CinemachineRotateWithFollowTarget>();
         cmTCamGo.AddComponent<CinemachineImpulseListener>();
         rig.TCam = cmTCam;
 
@@ -132,7 +135,7 @@ public static class SetupF1Car
         cmNose.Lens.FarClipPlane = 4800f;
         cmNose.Priority = 10;
         cmNoseGo.AddComponent<CinemachineHardLockToTarget>();
-        cmNoseGo.AddComponent<CinemachineSameAsFollowTarget>();
+        cmNoseGo.AddComponent<CinemachineRotateWithFollowTarget>();
         cmNoseGo.AddComponent<CinemachineImpulseListener>();
         rig.NoseCam = cmNose;
 
@@ -141,6 +144,17 @@ public static class SetupF1Car
         var hud = hudGo.AddComponent<F1TelemetryHUD>();
         hud.Car = carCtrl;
         hud.CameraRig = rig;
+
+        // Wire car headlights into WoxsenAtmosphereController if present in scene
+        var atmo = Object.FindFirstObjectByType<WoxsenAtmosphereController>();
+        if (atmo != null)
+        {
+            var hlL = carInstance.transform.Find("VisualBody/F1_Headlight_L")?.GetComponent<Light>();
+            var hlR = carInstance.transform.Find("VisualBody/F1_Headlight_R")?.GetComponent<Light>();
+            if (hlL != null && hlR != null)
+                atmo.Headlights = new[] { hlL, hlR };
+            EditorUtility.SetDirty(atmo);
+        }
 
         EditorSceneManager.SaveScene(scene, ScenePath);
         AssetDatabase.SaveAssets();
@@ -281,7 +295,13 @@ public static class SetupF1Car
         }
         Ensure("Mat_TireRubber",    new Color(0.11f, 0.115f, 0.125f), 0.14f, 0.0f, null, texDir, "Tex_TireTread", "Roughness", 0.55f, 0.85f, 1.8f, TextureWrapMode.Repeat, clearCoat: false);
         Ensure("Mat_TireSidewall",  Color.white, 0.18f, 0.0f,  null, realDir, "Tex_F1_TireSidewall", "MetallicGloss", 0.52f, 0.85f, 1.0f, TextureWrapMode.Clamp,  clearCoat: false);
-        Ensure("Mat_BrakeDisc",     Color.white, 0.68f, 0.86f, null, realDir, "Tex_F1_BrakeDisc",    "MetallicGloss", 0.70f, 0.85f, 1.0f, TextureWrapMode.Clamp,  clearCoat: false);
+        Ensure("Mat_BrakeDisc",     WoxsenPalette.GoalWhite, 0.68f, 0.86f, null, realDir, "Tex_F1_BrakeDisc",    "MetallicGloss", 0.70f, 0.85f, 1.0f, TextureWrapMode.Clamp,  clearCoat: false);
+        if (dict.TryGetValue("Mat_BrakeDisc", out Material bdMat))
+        {
+            bdMat.EnableKeyword("_EMISSION");
+            bdMat.SetColor("_EmissionColor", WoxsenPalette.ContactShadowDark * 0f);
+            EditorUtility.SetDirty(bdMat);
+        }
         Ensure("Mat_AlloyRim",      new Color(0.76f, 0.79f, 0.82f), 0.82f, 0.88f, null, texDir, "Tex_BrushedMetal", "Roughness", 0.35f, 0.75f, 1.6f, TextureWrapMode.Repeat, clearCoat: false);
         Ensure("Mat_SteelCharcoal", new Color(0.20f, 0.22f, 0.25f), 0.56f, 0.78f, null, texDir, "Tex_BrushedMetal", "Roughness", 0.35f, 0.75f, 1.6f, TextureWrapMode.Repeat, clearCoat: false);
         // Preserve architectural curtain-wall glazing texture on Mat_GlazingTeal if already built by BuildWoxsenCampus
@@ -396,6 +416,48 @@ public static class SetupF1Car
         drs.transform.localPosition = new Vector3(0f, 0.96f, -2.38f);
         EnforcePaletteMats(drs, mats);
 
+        // Soft procedural underbody Contact Shadow quad
+        Material shadowMat = EnsureContactShadowMaterial();
+        var shQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        shQuad.name = "F1_ContactShadow";
+        Object.DestroyImmediate(shQuad.GetComponent<Collider>());
+        shQuad.transform.SetParent(body, false);
+        shQuad.transform.localPosition = new Vector3(0f, 0.045f, 0.05f);
+        shQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        shQuad.transform.localScale = new Vector3(2.35f, 5.45f, 1f);
+        var shMr = shQuad.GetComponent<MeshRenderer>();
+        shMr.sharedMaterial = shadowMat;
+        shMr.shadowCastingMode = ShadowCastingMode.Off;
+        shMr.receiveShadows = false;
+
+        // Nose-mounted LED headlights (off by default for Afternoon; auto-on at Sunset/Night or [L])
+        foreach (var side in new[] { ("F1_Headlight_L", -0.34f), ("F1_Headlight_R", 0.34f) })
+        {
+            var hlGo = new GameObject(side.Item1);
+            hlGo.transform.SetParent(body, false);
+            hlGo.transform.localPosition = new Vector3(side.Item2, 0.44f, 2.42f);
+            hlGo.transform.localRotation = Quaternion.Euler(6f, 0f, 0f);
+            var sp = hlGo.AddComponent<Light>();
+            sp.type = LightType.Spot;
+            sp.spotAngle = 58f;
+            sp.range = 65f;
+            sp.intensity = 35f;
+            sp.color = WoxsenPalette.HeadlightWhite;
+            sp.shadows = LightShadows.None;
+            sp.enabled = false;
+        }
+
+        // Rear rain/brake LED glow light
+        var tailGo = new GameObject("F1_RearRainLight");
+        tailGo.transform.SetParent(body, false);
+        tailGo.transform.localPosition = new Vector3(0f, 0.34f, -2.58f);
+        var tailPt = tailGo.AddComponent<Light>();
+        tailPt.type = LightType.Point;
+        tailPt.range = 4.5f;
+        tailPt.intensity = 2.5f;
+        tailPt.color = WoxsenPalette.TaillightRed;
+        tailPt.shadows = LightShadows.None;
+
         // 4 wheel mounts & visual meshes (Blender -Y -> Unity +Z nose forward!)
         var wheelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{CarModelsDir}/F1Car_Wheel.fbx");
         var specs = new (string name, Vector3 pos, bool front, bool left, Vector3 scale)[]
@@ -441,6 +503,66 @@ public static class SetupF1Car
         root.AddComponent<F1CarVFX>();
 
         return root;
+    }
+
+    private static Material EnsureContactShadowMaterial()
+    {
+        const string texPath = "Assets/_Project/Art/GeneratedTextures/Tex_F1_ContactShadow.png";
+        const string matPath = "Assets/_Project/Art/Materials/Mat_F1ContactShadow.mat";
+        const int w = 128, h = 256;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        Color dark = WoxsenPalette.ContactShadowDark;
+        for (int y = 0; y < h; y++)
+        {
+            float ny = (y / (float)(h - 1)) * 2f - 1f;
+            for (int x = 0; x < w; x++)
+            {
+                float nx = (x / (float)(w - 1)) * 2f - 1f;
+                // Rounded-box soft ambient occlusion contact shadow under F1 floor & wheels
+                float dx = Mathf.Max(0f, Mathf.Abs(nx) - 0.34f) / 0.66f;
+                float dy = Mathf.Max(0f, Mathf.Abs(ny) - 0.48f) / 0.52f;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Clamp01(1f - d);
+                a = a * a * 0.72f;
+                tex.SetPixel(x, y, new Color(dark.r, dark.g, dark.b, a));
+            }
+        }
+        tex.Apply();
+        Directory.CreateDirectory(Path.GetDirectoryName(texPath));
+        File.WriteAllBytes(texPath, tex.EncodeToPNG());
+        Object.DestroyImmediate(tex);
+        AssetDatabase.ImportAsset(texPath, ImportAssetOptions.ForceSynchronousImport);
+
+        var imp = AssetImporter.GetAtPath(texPath) as TextureImporter;
+        if (imp != null)
+        {
+            imp.textureType = TextureImporterType.Default;
+            imp.alphaIsTransparency = true;
+            imp.wrapMode = TextureWrapMode.Clamp;
+            imp.SaveAndReimport();
+        }
+        var loaded = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+
+        Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        if (mat == null)
+        {
+            mat = new Material(sh) { name = "Mat_F1ContactShadow" };
+            AssetDatabase.CreateAsset(mat, matPath);
+        }
+        else mat.shader = sh;
+
+        mat.SetTexture("_BaseMap", loaded);
+        mat.SetColor("_BaseColor", WoxsenPalette.GoalWhite);
+        mat.SetFloat("_Surface", 1f);
+        mat.SetFloat("_Blend", 0f);
+        mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+        mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+        mat.SetInt("_ZWrite", 0);
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.renderQueue = 2990;
+        EditorUtility.SetDirty(mat);
+        return mat;
     }
 
     private static void EnforcePaletteMats(GameObject go, Dictionary<string, Material> mats)

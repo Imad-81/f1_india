@@ -8,12 +8,12 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Woxsen_Skybox
-  m_Shader: {fileID: 106, guid: 0000000000000000f000000000000000, type: 0}
+  m_Shader: {fileID: 4800000, guid: bf63656de391f47e1952958cf9a80973, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
+  m_ValidKeywords: []
+  m_InvalidKeywords:
   - _SUNDISK_HIGH_QUALITY
-  m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
@@ -27,12 +27,22 @@ Material:
     m_Ints: []
     m_Floats:
     - _AtmosphereThickness: 0.72
-    - _Exposure: 1.12
+    - _CloudCoverage: 0.48
+    - _CloudScale: 1.35
+    - _CloudSpeed: 0.012
+    - _Exposure: 1.08
+    - _NightFactor: 0
     - _SunDisk: 2
-    - _SunSize: 0.032
+    - _SunHalo: 0.42
+    - _SunSize: 0.028
     - _SunSizeConvergence: 5
     m_Colors:
+    - _CloudColor: {r: 0.9254902, g: 0.91764706, b: 0.8862745, a: 1}
+    - _CloudShadowColor: {r: 0.3529412, g: 0.42745098, b: 0.50980395, a: 1}
     - _GroundColor: {r: 0.61960787, g: 0.48235294, b: 0.3372549, a: 1}
+    - _SkyHorizonColor: {r: 0.8745098, g: 0.79607844, b: 0.7019608, a: 1}
     - _SkyTint: {r: 0.43529412, g: 0.627451, b: 0.78039217, a: 1}
+    - _SkyZenithColor: {r: 0.43529412, g: 0.627451, b: 0.78039217, a: 1}
+    - _SunColor: {r: 1, g: 0.9411765, b: 0.8392157, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

@@ -170,26 +170,26 @@ Shader "Woxsen/ProceduralCloudSky"
                     float detail = Fbm(cloudUV * 2.3 - drift * 1.4);
                     float n = cumulus * 0.72 + detail * 0.28;
 
-                    float thresh = lerp(0.72, 0.30, _CloudCoverage);
-                    float cloudAlpha = smoothstep(thresh, thresh + 0.26, n);
+                    float thresh = lerp(0.84, 0.42, _CloudCoverage);
+                    float cloudAlpha = smoothstep(thresh, thresh + 0.18, n);
 
                     // Subtle high cirrus wisps
                     float cirrus = Fbm(cloudUV * float2(1.1, 2.8) * 0.75 + drift * 0.35);
-                    float cirrusAlpha = smoothstep(0.58, 0.85, cirrus) * 0.32 * _CloudCoverage;
+                    float cirrusAlpha = smoothstep(0.66, 0.90, cirrus) * 0.24 * _CloudCoverage;
                     float combinedAlpha = saturate(cloudAlpha + cirrusAlpha);
 
                     // Forward-lit silver/golden rims & soft underside shading
                     float2 sunOff = normalize(sunDir.xz + float2(1e-4, 1e-4)) * 0.14;
                     float nTowardSun = Fbm(cloudUV + sunOff);
-                    float lightSample = saturate(0.55 + (n - nTowardSun) * 2.4);
+                    float lightSample = saturate(0.68 + (n - nTowardSun) * 2.8);
                     float forwardGlow = pow(saturate(sunDot), 5.0) * (1.0 - cloudAlpha * 0.55);
 
                     half3 cloudCol = lerp(_CloudShadowColor.rgb, _CloudColor.rgb, lightSample);
                     cloudCol += _SunColor.rgb * (forwardGlow * 0.55 * sunVis);
 
                     // Fade clouds gracefully into horizon mist
-                    float horizonFade = smoothstep(0.01, 0.24, dir.y);
-                    skyCol = lerp(skyCol, cloudCol, combinedAlpha * horizonFade * lerp(0.92, 0.55, _NightFactor));
+                    float horizonFade = smoothstep(0.03, 0.26, dir.y);
+                    skyCol = lerp(skyCol, cloudCol, combinedAlpha * horizonFade * lerp(0.95, 0.55, _NightFactor));
                 }
 
                 return half4(skyCol * _Exposure, 1.0);

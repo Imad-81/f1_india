@@ -19,11 +19,22 @@ namespace F1India.Vehicle
 
         private F1CarController _car;
         private AudioSource _engineSrc;
+        private AudioSource _echoSrc;
+        private AudioSource _windSrc;
         private AudioSource _skidSrc;
         private AudioSource _sfxSrc;
         private AudioClip _hornClip;
         private AudioClip _impactClip;
         private float _shiftBlip;
+        private bool _echoStarted;
+
+        // Underpass/portico echo zones (Main Gate, Admin Block, Hyderabad Gateway)
+        private static readonly Vector3[] EchoZones =
+        {
+            new Vector3(124.7f, 0f, 218.3f),   // Woxsen Main Gate canopy
+            new Vector3(165.3f, 0f, -124.7f),  // Admin Block portico
+            new Vector3(1957.0f, 0f, -135.0f), // Hyderabad City Gateway
+        };
 
         public bool EngineIsPlaying => _engineSrc != null && _engineSrc.isPlaying;
 
@@ -31,9 +42,20 @@ namespace F1India.Vehicle
         {
             _car = GetComponent<F1CarController>();
 
+            var engineClip = BuildEngineLoopClip();
             _engineSrc = CreateSource("Audio_Engine", true);
-            _engineSrc.clip = BuildEngineLoopClip();
+            _engineSrc.clip = engineClip;
             _engineSrc.volume = EngineGain * MasterGain;
+
+            // WebGL2-safe underpass echo (detuned offset duplicate — no AudioReverbFilter!)
+            _echoSrc = CreateSource("Audio_EngineEcho", true);
+            _echoSrc.clip = engineClip;
+            _echoSrc.volume = 0f;
+
+            // Speed-coupled Deccan wind & road rush
+            _windSrc = CreateSource("Audio_WindRush", true);
+            _windSrc.clip = BuildWindRushClip();
+            _windSrc.volume = 0f;
 
             _skidSrc = CreateSource("Audio_Skid", true);
             _skidSrc.clip = BuildSkidLoopClip();
@@ -51,7 +73,14 @@ namespace F1India.Vehicle
         private void Start()
         {
             _engineSrc.Play();
+            _windSrc.Play();
             _skidSrc.Play();
+            if (!_echoStarted)
+            {
+                _echoSrc.time = 0.045f;
+                _echoSrc.Play();
+                _echoStarted = true;
+            }
         }
 
         private void OnDestroy()
@@ -72,6 +101,28 @@ namespace F1India.Vehicle
             _engineSrc.pitch = Mathf.Lerp(_engineSrc.pitch, targetPitch, Time.deltaTime * 12f);
             float throttleBoost = 0.55f + 0.45f * Mathf.Clamp01(Mathf.Abs(_car.ThrottleInput));
             _engineSrc.volume = EngineGain * MasterGain * throttleBoost;
+
+            // Underpass/portico echo volume boost under Main Gate, Admin, or Hyderabad Gateway
+            float echoFactor = 0f;
+            Vector3 cp = _car.transform.position;
+            for (int i = 0; i < EchoZones.Length; i++)
+            {
+                float d = Vector2.Distance(new Vector2(cp.x, cp.z), new Vector2(EchoZones[i].x, EchoZones[i].z));
+                echoFactor = Mathf.Max(echoFactor, 1f - Mathf.Clamp01((d - 14f) / 36f));
+            }
+            if (_echoSrc != null)
+            {
+                _echoSrc.pitch = Mathf.Lerp(_echoSrc.pitch, targetPitch * 0.992f, Time.deltaTime * 10f);
+                _echoSrc.volume = Mathf.Lerp(_echoSrc.volume, EngineGain * MasterGain * throttleBoost * (0.48f * echoFactor), Time.deltaTime * 6f);
+            }
+
+            // Soft Deccan wind & road rush scaling smoothly with speed
+            if (_windSrc != null)
+            {
+                float spdT = Mathf.Clamp01(_car.SpeedKmh / 320f);
+                _windSrc.volume = Mathf.Lerp(_windSrc.volume, spdT * spdT * 0.24f * SfxGain * MasterGain, Time.deltaTime * 5f);
+                _windSrc.pitch = Mathf.Lerp(0.70f, 1.35f, spdT);
+            }
 
             float skidTarget = 0f;
             if (_car.IsGrounded && _car.SpeedKmh > 24f)
@@ -133,6 +184,25 @@ namespace F1India.Vehicle
                 data[i] = (float)Math.Tanh(w * 1.45) * 0.55f;
             }
             var clip = AudioClip.Create("F1_EngineLoop", samples, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip BuildWindRushClip()
+        {
+            const int samples = SampleRate * 2;
+            float[] data = new float[samples];
+            var rng = new System.Random(1337);
+            float lp1 = 0f, lp2 = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp1 = lp1 * 0.88f + white * 0.12f;
+                lp2 = lp2 * 0.96f + lp1 * 0.04f;
+                data[i] = lp2 * 0.65f;
+            }
+            ApplyFade(data, 600);
+            var clip = AudioClip.Create("F1_WindRush", samples, 1, SampleRate, false);
             clip.SetData(data, 0);
             return clip;
         }

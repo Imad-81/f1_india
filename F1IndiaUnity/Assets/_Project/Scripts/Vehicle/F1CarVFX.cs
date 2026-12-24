@@ -1,12 +1,14 @@
 using F1India.Core;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace F1India.Vehicle
 {
     /// <summary>
-    /// Procedural WebGL-friendly URP particles for Woxsen F1 car:
-    /// soft radial-alpha smoke, Deccan offroad ochre dust plumes, floor titanium sparks,
-    /// and sleek cyan DRS exhaust trail. All colors come from WoxsenPalette.
+    /// Procedural WebGL-friendly URP particles & lighting FX for Woxsen F1 car:
+    /// soft radial-alpha smoke, Deccan offroad ochre dust plumes, floor titanium sparks
+    /// (including speed-breaker compression spikes), cyan DRS exhaust trail,
+    /// glowing carbon-ceramic brake discs, rear rain/brake light, and [L] LED headlights.
     /// </summary>
     [RequireComponent(typeof(F1CarController))]
     public class F1CarVFX : MonoBehaviour
@@ -18,6 +20,17 @@ namespace F1India.Vehicle
         private ParticleSystem _drsTrail;
         private Material _particleMat;
 
+        private Light _headlightL;
+        private Light _headlightR;
+        private Light _rearRainLight;
+        private Material _brakeDiscMat;
+        private float _brakeHeat;
+        private float _prevMaxComp;
+        private float _sparkCooldown;
+        private bool _headlightsOn;
+
+        public bool HeadlightsOn => _headlightsOn;
+
         private void Awake()
         {
             _car = GetComponent<F1CarController>();
@@ -25,10 +38,31 @@ namespace F1India.Vehicle
 
             _smokeL   = MakeSystem("VFX_SmokeL",   new Vector3(-0.92f, 0.16f, -1.65f), WoxsenPalette.SkidSmoke, 0.52f, 0.48f, 1.1f);
             _smokeR   = MakeSystem("VFX_SmokeR",   new Vector3( 0.92f, 0.16f, -1.65f), WoxsenPalette.SkidSmoke, 0.52f, 0.48f, 1.1f);
-            _dustL    = MakeSystem("VFX_DustL",    new Vector3(-0.92f, 0.20f, -1.78f), WoxsenPalette.DustOchre, 0.62f, 0.62f, 1.4f);
-            _dustR    = MakeSystem("VFX_DustR",    new Vector3( 0.92f, 0.20f, -1.78f), WoxsenPalette.DustOchre, 0.62f, 0.62f, 1.4f);
+            _dustL    = MakeSystem("VFX_DustL",    new Vector3(-0.92f, 0.20f, -1.78f), WoxsenPalette.DustOchre, 0.72f, 0.72f, 1.6f);
+            _dustR    = MakeSystem("VFX_DustR",    new Vector3( 0.92f, 0.20f, -1.78f), WoxsenPalette.DustOchre, 0.72f, 0.72f, 1.6f);
             _sparks   = MakeSystem("VFX_Sparks",   new Vector3( 0.00f, 0.16f, -1.95f), WoxsenPalette.SparkGold, 0.12f, 0.28f, 3.2f);
             _drsTrail = MakeSystem("VFX_DrsFlame", new Vector3( 0.00f, 0.40f, -2.22f), WoxsenPalette.DrsFlame,  0.22f, 0.16f, 0.8f);
+
+            var body = transform.Find("VisualBody");
+            if (body != null)
+            {
+                _headlightL = body.Find("F1_Headlight_L")?.GetComponent<Light>();
+                _headlightR = body.Find("F1_Headlight_R")?.GetComponent<Light>();
+                _rearRainLight = body.Find("F1_RearRainLight")?.GetComponent<Light>();
+            }
+
+            foreach (var r in GetComponentsInChildren<MeshRenderer>())
+            {
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m != null && m.name.StartsWith("Mat_BrakeDisc"))
+                    {
+                        _brakeDiscMat = m;
+                        break;
+                    }
+                }
+                if (_brakeDiscMat != null) break;
+            }
 
             _car.OnImpact += EmitSparks;
         }
@@ -36,19 +70,65 @@ namespace F1India.Vehicle
         private void OnDestroy()
         {
             if (_car != null) _car.OnImpact -= EmitSparks;
+            if (_brakeDiscMat != null)
+                _brakeDiscMat.SetColor("_EmissionColor", WoxsenPalette.ContactShadowDark * 0f);
+        }
+
+        public void SetHeadlights(bool on)
+        {
+            _headlightsOn = on;
+            if (_headlightL != null) _headlightL.enabled = on;
+            if (_headlightR != null) _headlightR.enabled = on;
         }
 
         private void Update()
         {
             if (_car == null) return;
+
+            var kb = Keyboard.current;
+            if (kb != null && kb.lKey.wasPressedThisFrame)
+                SetHeadlights(!_headlightsOn);
+
             bool emitSmoke = _car.IsGrounded && _car.CurrentSurface == DriveSurface.Asphalt && _car.IsDrifting;
-            bool emitDust = _car.IsGrounded && _car.CurrentSurface != DriveSurface.Asphalt && _car.SpeedKmh > 22f;
+            bool emitDust = _car.IsGrounded && _car.CurrentSurface != DriveSurface.Asphalt && _car.SpeedKmh > 18f;
 
             SetEmission(_smokeL, emitSmoke ? 28f : 0f);
             SetEmission(_smokeR, emitSmoke ? 28f : 0f);
-            SetEmission(_dustL, emitDust ? 34f : 0f);
-            SetEmission(_dustR, emitDust ? 34f : 0f);
+            SetEmission(_dustL, emitDust ? 44f : 0f);
+            SetEmission(_dustR, emitDust ? 44f : 0f);
             SetEmission(_drsTrail, _car.IsDrsActive ? 32f : 0f);
+
+            // Rear brake/rain light flare
+            if (_rearRainLight != null)
+            {
+                float targetInt = _car.BrakeInput ? 8.5f : (_headlightsOn ? 3.2f : 1.2f);
+                _rearRainLight.intensity = Mathf.Lerp(_rearRainLight.intensity, targetInt, Time.deltaTime * 16f);
+            }
+
+            // Dynamic glowing brake discs under hard braking > 70 km/h (cooling ~2s)
+            if (_car.BrakeInput && _car.SpeedKmh > 70f)
+                _brakeHeat = Mathf.MoveTowards(_brakeHeat, 1f, Time.deltaTime * 2.2f);
+            else
+                _brakeHeat = Mathf.MoveTowards(_brakeHeat, 0f, Time.deltaTime * 0.5f);
+
+            if (_brakeDiscMat != null)
+            {
+                _brakeDiscMat.EnableKeyword("_EMISSION");
+                _brakeDiscMat.SetColor("_EmissionColor", WoxsenPalette.BrakeGlow * (_brakeHeat * 4.2f));
+            }
+
+            // Extra titanium plank sparks on speed-breaker/compression spikes at speed
+            if (_sparkCooldown > 0f) _sparkCooldown -= Time.deltaTime;
+            float maxComp = 0f;
+            if (_car.Wheels != null)
+                for (int i = 0; i < _car.Wheels.Length; i++)
+                    if (_car.Wheels[i].Compression > maxComp) maxComp = _car.Wheels[i].Compression;
+            if (_car.IsGrounded && _car.SpeedKmh > 90f && _sparkCooldown <= 0f && (maxComp - _prevMaxComp) > 0.22f)
+            {
+                EmitSparks(Mathf.Clamp01(_car.SpeedKmh / 220f));
+                _sparkCooldown = 0.28f;
+            }
+            _prevMaxComp = maxComp;
         }
 
         private void EmitSparks(float strength)

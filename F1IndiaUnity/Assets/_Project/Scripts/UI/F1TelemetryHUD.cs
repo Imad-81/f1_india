@@ -1,4 +1,5 @@
 using F1India.Core;
+using F1India.Rendering;
 using F1India.Vehicle;
 using UnityEngine;
 using UnityEngine.UI;
@@ -19,6 +20,7 @@ namespace F1India.UI
         private Text _zoneText;
         private Text _surfaceText;
         private Text _camText;
+        private WoxsenAtmosphereController _atmo;
         private Image _rpmFill;
         private Image _drsBadge;
         private Text _drsText;
@@ -79,7 +81,11 @@ namespace F1India.UI
             };
 
             if (CameraRig != null && _camText != null)
-                _camText.text = $"CAM: {CameraRig.ActiveModeName}";
+            {
+                if (_atmo == null) _atmo = FindFirstObjectByType<WoxsenAtmosphereController>();
+                string tod = _atmo != null ? $"  ·  {_atmo.ActivePresetName}" : "";
+                _camText.text = $"CAM: {CameraRig.ActiveModeName}{tod}";
+            }
 
             // Smoothly animated RPM fill bar
             float targetFill = Mathf.Clamp01(Car.NormalizedRpm);
@@ -125,11 +131,11 @@ namespace F1India.UI
             _zoneText = MakeText(topLeft, "ZoneText", "ENTRANCE PARKWAY", 26, TextAnchor.MiddleLeft,
                 new Vector2(22, 16), new Vector2(420, 38), WoxsenPalette.GoalWhite, FontStyle.Bold,
                 null, new Vector2(0, 0.5f), new Vector2(0, 0.5f));
-            _camText = MakeText(topLeft, "CamText", "CAM: CHASE", 15, TextAnchor.MiddleLeft,
-                new Vector2(22, -20), new Vector2(200, 26), WoxsenPalette.RpmAmber, FontStyle.Bold,
+            _camText = MakeText(topLeft, "CamText", "CAM: CHASE  ·  DAY", 15, TextAnchor.MiddleLeft,
+                new Vector2(22, -20), new Vector2(360, 26), WoxsenPalette.RpmAmber, FontStyle.Bold,
                 null, new Vector2(0, 0.5f), new Vector2(0, 0.5f));
-            MakeText(topLeft, "ControlsHint", "WASD · SPACE Drift · SHIFT DRS · H Horn · C Cam · R Reset · 1-5 Warp",
-                14, TextAnchor.MiddleLeft, new Vector2(36, -134), new Vector2(620, 26),
+            MakeText(topLeft, "ControlsHint", "WASD · SPACE Drift · SHIFT DRS · H Horn · C Cam · T Time · L Lights · R Reset · 1-5 Warp",
+                14, TextAnchor.MiddleLeft, new Vector2(36, -134), new Vector2(780, 26),
                 WoxsenPalette.GoalWhite, FontStyle.Normal, cgo.transform, new Vector2(0, 1), new Vector2(0, 1));
 
             // --- BOTTOM-RIGHT: F1 Broadcast Telemetry Pod ---

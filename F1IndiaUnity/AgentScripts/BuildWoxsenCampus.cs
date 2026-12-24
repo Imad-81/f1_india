@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using F1India.Core;
 using F1India.Rendering;
+using F1India.Track;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -147,6 +148,9 @@ public static class BuildWoxsenCampus
     private static Dictionary<string, Material> _mats;
     private static List<Vector2[]> _allRoadsForFlattening;
     private static List<Vector2> _intersections;
+    private static List<Vector3> _streetLampPositions = new();
+    private static Material _volFogPcMat;
+    private static Material _volFogMobileMat;
 
     private struct MedianSpot
     {
@@ -177,6 +181,7 @@ public static class BuildWoxsenCampus
             V(-76f, -456f), V(-91f, -516f), V(-35f, -369f)
         };
 
+        _streetLampPositions.Clear();
         _mats = BuildAllMaterials();
         Material skyMat = BuildSkyboxMaterial();
         int remapped = RemapAllFbxMaterials();
@@ -203,6 +208,10 @@ public static class BuildWoxsenCampus
         PopulateRoadMedians(nh65Medians, parkwayMedians, campusMedians, rootProps);
         int bakedForest = PlaceDensityFoliageAndContext(rootProps, rootOffroad, rootHighway, rootVillage);
 
+        BuildRoadWearSpeedBreakersAndProps(rootTerrain, rootProps, rootHighway);
+        int grassTufts = BuildGrassTuftsChunk(rootProps);
+        SetupIndianTraffic(rootHighway);
+
         ConfigureUrpAsset();
         SetupLightingAndVolume(rootEnv, rootCams, skyMat);
 
@@ -210,7 +219,7 @@ public static class BuildWoxsenCampus
         EditorSceneManager.SaveScene(scene, ScenePath);
         RegisterSceneInBuildSettings(ScenePath);
 
-        string summary = $"WoxsenCampus v2 built. Scale={S}x, Remapped {remapped} FBX models, {_mats.Count} materials, BakedForest={bakedForest} trees, saved {ScenePath}.";
+        string summary = $"WoxsenCampus v2 built. Scale={S}x, Remapped {remapped} FBX models, {_mats.Count} materials, BakedForest={bakedForest} trees, GrassTufts={grassTufts}, StreetLamps={_streetLampPositions.Count}, saved {ScenePath}.";
         Debug.Log("[BuildWoxsenCampus] " + summary);
         return summary;
     }
@@ -802,13 +811,29 @@ public static class BuildWoxsenCampus
             EnableSss("Mat_FlagSaffron",     WoxsenPalette.SssFabricTint,  0.35f, 2.2f, 1.60f, 0.60f, 0.45f);
             EnableSss("Mat_SculptureLime",   WoxsenPalette.SssFoliageTint, 0.42f, 3.0f, 0.90f, 0.45f, 0.30f);
 
-            // Subtle sunlit Fresnel rim sheen on foliage canopies & bougainvillea petals
-            foreach (string fmName in new[] { "Mat_FoliageDark", "Mat_FoliageMid", "Mat_HedgeLush", "Mat_Bougainvillea" })
+            // Subtle sunlit Fresnel rim sheen + GPU wind sway on foliage canopies & bougainvillea petals
+            var windMap = new Dictionary<string, float>
+            {
+                { "Mat_FoliageDark",   0.10f },
+                { "Mat_FoliageMid",    0.12f },
+                { "Mat_HedgeLush",     0.06f },
+                { "Mat_Bougainvillea", 0.08f },
+            };
+            foreach (string fmName in windMap.Keys)
             {
                 if (!dict.TryGetValue(fmName, out Material fm) || fm == null) continue;
                 fm.SetColor("_FresnelColor", WoxsenPalette.FresnelWarmRim);
                 fm.SetFloat("_FresnelPower", 3.8f);
                 fm.SetFloat("_FresnelStrength", 0.26f);
+                fm.SetFloat("_WindStrength", windMap[fmName]);
+                fm.SetFloat("_WindSpeed", 1.45f);
+                fm.SetFloat("_WindHeightMin", 0.6f);
+                EditorUtility.SetDirty(fm);
+            }
+            foreach (string flatName in new[] { "Mat_CampusLawn", "Mat_TurfDeep", "Mat_TurfStripeAlt", "Mat_CricketOutfield", "Mat_FlagSaffron", "Mat_SculptureLime" })
+            {
+                if (!dict.TryGetValue(flatName, out Material fm) || fm == null) continue;
+                fm.SetFloat("_WindStrength", 0.0f);
                 EditorUtility.SetDirty(fm);
             }
         }
@@ -939,10 +964,61 @@ public static class BuildWoxsenCampus
         MakeCutoutFoliage("Mat_Leaf_Palm",          "Tex_Leaf_Palm",          new Color(0.96f, 0.98f, 0.92f), WoxsenPalette.SssFoliageTint, 0.42f, 0.075f, 0.28f);
         MakeCutoutFoliage("Mat_Leaf_Bougainvillea", "Tex_Leaf_Bougainvillea", new Color(1.00f, 0.98f, 0.98f), WoxsenPalette.SssPetalTint,   0.40f, 0.048f, 0.26f);
 
+        // Yellow-black painted Indian median curbs texture
+        Texture2D curbTex = BuildIndianCurbTexture();
+        if (dict.TryGetValue("Mat_AsphaltMedianCurb", out Material curbMat) && curbTex != null)
+        {
+            curbMat.SetColor("_BaseColor", WoxsenPalette.GoalWhite);
+            curbMat.SetTexture("_BaseMap", curbTex);
+            curbMat.SetTextureScale("_BaseMap", new Vector2(1.5f, 1.5f));
+            EditorUtility.SetDirty(curbMat);
+        }
+
+        // Traffic & roadside prop palette materials
+        Make("Mat_AutoYellow",   WoxsenPalette.AutoRickshawYellow, 0.42f, 0.12f);
+        Make("Mat_AutoGreen",    WoxsenPalette.AutoRickshawGreen,  0.38f, 0.08f);
+        Make("Mat_TruckSaffron", WoxsenPalette.TruckSaffron,       0.32f, 0.10f);
+        Make("Mat_TruckBlue",    WoxsenPalette.TruckBlue,          0.36f, 0.18f);
+
+        // Speed breaker yellow/white chevron material
+        Texture2D sbTex = BuildSpeedBreakerTexture();
+        Make("Mat_SpeedBreaker", WoxsenPalette.GoalWhite, 0.26f, 0f);
+        if (dict.TryGetValue("Mat_SpeedBreaker", out Material sbMat) && sbTex != null)
+        {
+            sbMat.SetTexture("_BaseMap", sbTex);
+            sbMat.SetTextureScale("_BaseMap", new Vector2(4f, 1f));
+            EditorUtility.SetDirty(sbMat);
+        }
+
+        // Road skid marks & monsoon puddles (transparent decals, zero extra fullscreen passes)
+        dict["Mat_RoadSkid"] = BuildTransparentDecalMaterial("Mat_RoadSkid", BuildSkidMarkTexture(), 0.08f, 0.0f);
+        dict["Mat_RoadPuddle"] = BuildTransparentDecalMaterial("Mat_RoadPuddle", BuildPuddleTexture(), 0.96f, 0.08f);
+
+        // GPU-animated crossed-quad grass & scrub tuft material
+        Texture2D grassTuftTex = BuildGrassTuftTexture();
+        string gtPath = $"{MatDir}/Mat_GrassTuft.mat";
+        Material gtMat = AssetDatabase.LoadAssetAtPath<Material>(gtPath);
+        Shader gtShader = foliageShader != null ? foliageShader : urpLit;
+        if (gtMat == null) { gtMat = new Material(gtShader) { name = "Mat_GrassTuft" }; AssetDatabase.CreateAsset(gtMat, gtPath); }
+        else gtMat.shader = gtShader;
+        gtMat.enableInstancing = true;
+        gtMat.SetColor("_BaseColor", WoxsenPalette.GoalWhite);
+        gtMat.SetTexture("_BaseMap", grassTuftTex);
+        gtMat.SetFloat("_Cutoff", 0.36f);
+        gtMat.SetFloat("_Smoothness", 0.18f);
+        if (foliageShader != null)
+        {
+            gtMat.SetColor("_SSSColor", WoxsenPalette.SssFoliageTint);
+            gtMat.SetFloat("_WindStrength", 0.07f);
+            gtMat.SetFloat("_WindSpeed", 1.85f);
+        }
+        EditorUtility.SetDirty(gtMat);
+        dict["Mat_GrassTuft"] = gtMat;
+
         string vcPath = $"{MatDir}/Mat_TerrainVertexColor.mat";
         Material vcMat = AssetDatabase.LoadAssetAtPath<Material>(vcPath);
-        Shader vcShader = Shader.Find("Universal Render Pipeline/Particles/Simple Lit")
-                          ?? Shader.Find("Universal Render Pipeline/Simple Lit")
+        Shader vcShader = Shader.Find("Woxsen/TerrainDetail")
+                          ?? Shader.Find("Universal Render Pipeline/Particles/Simple Lit")
                           ?? urpLit;
         if (vcMat == null)
         {
@@ -956,12 +1032,18 @@ public static class BuildWoxsenCampus
         vcMat.EnableKeyword("_NORMALMAP");
         vcMat.SetTexture("_BumpMap", tGround.Normal);
         vcMat.SetTextureScale("_BumpMap", Vector2.one);
-        vcMat.SetFloat("_BumpScale", 0.55f);
+        vcMat.SetFloat("_BumpScale", 0.65f);
         vcMat.EnableKeyword("_SPECGLOSSMAP");
         vcMat.SetTexture("_SpecGlossMap", tGround.MetallicGloss);
         vcMat.SetTextureScale("_SpecGlossMap", Vector2.one);
-        vcMat.SetColor("_SpecColor", Color.Lerp(WoxsenPalette.CarbonFiber, WoxsenPalette.SteelCharcoal, 0.25f));
-        if (vcMat.HasProperty("_Smoothness")) vcMat.SetFloat("_Smoothness", 1.0f);
+        if (vcMat.HasProperty("_Metallic")) vcMat.SetFloat("_Metallic", 0f);
+        if (vcMat.HasProperty("_Smoothness")) vcMat.SetFloat("_Smoothness", 0.18f);
+        if (vcMat.HasProperty("_DetailScale")) vcMat.SetFloat("_DetailScale", 0.085f);
+        if (vcMat.HasProperty("_MacroBreakup")) vcMat.SetFloat("_MacroBreakup", 0.12f);
+        if (vcMat.HasProperty("_RockColor")) vcMat.SetColor("_RockColor", WoxsenPalette.GraniteRock);
+        if (vcMat.HasProperty("_RockStrataScale")) vcMat.SetFloat("_RockStrataScale", 0.85f);
+        if (vcMat.HasProperty("_FresnelColor")) vcMat.SetColor("_FresnelColor", WoxsenPalette.FresnelWarmRim);
+        if (vcMat.HasProperty("_FresnelStrength")) vcMat.SetFloat("_FresnelStrength", 0.12f);
         EditorUtility.SetDirty(vcMat);
         dict["Mat_TerrainVertexColor"] = vcMat;
 
@@ -972,7 +1054,7 @@ public static class BuildWoxsenCampus
     private static Material BuildSkyboxMaterial()
     {
         string path = $"{MatDir}/Woxsen_Skybox.mat";
-        Shader skyShader = Shader.Find("Skybox/Procedural");
+        Shader skyShader = Shader.Find("Woxsen/ProceduralCloudSky") ?? Shader.Find("Skybox/Procedural");
         Material sky = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (sky == null)
         {
@@ -980,12 +1062,31 @@ public static class BuildWoxsenCampus
             AssetDatabase.CreateAsset(sky, path);
         }
         else sky.shader = skyShader;
-        sky.SetFloat("_SunDisk", 2f);
-        sky.SetFloat("_SunSize", 0.032f);
-        sky.SetFloat("_AtmosphereThickness", 0.72f);
-        sky.SetColor("_SkyTint", WoxsenPalette.SkyTop);
-        sky.SetColor("_GroundColor", WoxsenPalette.DeccanEarth);
-        sky.SetFloat("_Exposure", 1.12f);
+        if (sky.shader.name == "Woxsen/ProceduralCloudSky")
+        {
+            sky.SetColor("_SkyZenithColor", WoxsenPalette.SkyTop);
+            sky.SetColor("_SkyHorizonColor", WoxsenPalette.SkyHorizon);
+            sky.SetColor("_GroundColor", WoxsenPalette.DeccanEarth);
+            sky.SetColor("_SunColor", WoxsenPalette.SunKey);
+            sky.SetColor("_CloudColor", WoxsenPalette.GoalWhite);
+            sky.SetColor("_CloudShadowColor", WoxsenPalette.ShadowAmbient);
+            sky.SetFloat("_SunSize", 0.028f);
+            sky.SetFloat("_SunHalo", 0.42f);
+            sky.SetFloat("_CloudCoverage", 0.48f);
+            sky.SetFloat("_CloudSpeed", 0.012f);
+            sky.SetFloat("_CloudScale", 1.35f);
+            sky.SetFloat("_NightFactor", 0.0f);
+            sky.SetFloat("_Exposure", 1.08f);
+        }
+        else
+        {
+            sky.SetFloat("_SunDisk", 2f);
+            sky.SetFloat("_SunSize", 0.032f);
+            sky.SetFloat("_AtmosphereThickness", 0.72f);
+            sky.SetColor("_SkyTint", WoxsenPalette.SkyTop);
+            sky.SetColor("_GroundColor", WoxsenPalette.DeccanEarth);
+            sky.SetFloat("_Exposure", 1.12f);
+        }
         EditorUtility.SetDirty(sky);
         return sky;
     }
@@ -1662,8 +1763,9 @@ public static class BuildWoxsenCampus
             var mgo = PlaceFbx("Woxsen_GrassMound", $"Arrival_GrassMound_{i + 1}", ms.pos, ms.yaw, academic, true);
             if (mgo != null) mgo.transform.localScale = new Vector3(ms.sx, ms.sy, ms.sx);
         }
-        // Row of 7 international flagpoles lining the NW corner of the Mound Lawn
-        PlaceFbx("Woxsen_FlagpoleRow", "Arrival_Flagpoles", V(40f, 2f), -35f, academic, false);
+        // Row of 7 international flagpoles lining the NW corner of the Mound Lawn (animated breeze flutter!)
+        var flagGo = PlaceFbx("Woxsen_FlagpoleRow", "Arrival_Flagpoles", V(40f, 2f), -35f, academic, false);
+        if (flagGo != null) flagGo.AddComponent<WoxsenFlagFlutter>();
         // Colorful iconic Woxsen lawn head sculptures
         PlaceFbx("Woxsen_Sculpture_Green", "Sculpture_Green_1", V(50f, -4f), -20f, academic, true, 1.2f);
         PlaceFbx("Woxsen_Sculpture_Coral", "Sculpture_Coral_1", V(62f, -10f), 15f, academic, true, 1.1f);
@@ -1754,9 +1856,10 @@ public static class BuildWoxsenCampus
             var cityGo = new GameObject("Hyderabad_InfiniteCity");
             cityGo.transform.SetParent(highway, false);
             var gen = cityGo.AddComponent<F1India.Track.HyderabadCityGenerator>();
-            gen.CityOrigin = new Vector3(2040f, 0f, -143.55f);
+            gen.CityOrigin = new Vector3(2040f, 0f, -213.55f);
             gen.BlockSize = 140f;
             gen.RoadWidth = 24f;
+            gen.FlyoverHeight = 7.4f;
             gen.ViewRadiusChunks = 4;
             gen.MaxSpawnsPerFrame = 8;
             gen.MinChunkX = 0;
@@ -1789,11 +1892,23 @@ public static class BuildWoxsenCampus
             }
             gen.StreetTreePrefabs = treeList.ToArray();
             gen.StreetLampPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/Woxsen_StreetLamp.fbx");
+            gen.BougainvilleaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/Woxsen_FloweringBush.fbx");
+            if (hydPrefabs.TryGetValue("Hyd_Prop_BoostArch", out GameObject archPf)) gen.BoostArchPrefab = archPf;
+            if (hydPrefabs.TryGetValue("Hyd_Prop_RoundaboutMonument", out GameObject monPf)) gen.RoundaboutMonumentPrefab = monPf;
 
             gen.AsphaltMat = _mats["Mat_HighwayAsphalt"];
             gen.RoadLineMat = _mats["Mat_RoadLine"];
             gen.SidewalkMat = _mats["Mat_RawConcrete"];
             gen.PlazaMat = _mats["Mat_PrecastFacade"];
+            gen.KerbRedMat = _mats["Mat_WoxsenCoral"];
+            gen.KerbWhiteMat = _mats["Mat_GoalWhite"];
+
+            // Attach live pooled AI Indian city traffic (auto-rickshaws & sedans)!
+            var traffic = cityGo.AddComponent<F1India.Hazards.HyderabadTrafficManager>();
+            traffic.CityGen = gen;
+            if (hydPrefabs.TryGetValue("Hyd_Traffic_Auto", out GameObject autoPf)) traffic.AutoPrefab = autoPf;
+            if (hydPrefabs.TryGetValue("Hyd_Traffic_Sedan", out GameObject sedanPf)) traffic.SedanPrefab = sedanPf;
+            traffic.TrafficCount = 20;
         }
     }
 
@@ -1858,7 +1973,7 @@ public static class BuildWoxsenCampus
                 if (!hasBounds) { bounds = mr.bounds; hasBounds = true; }
                 else bounds.Encapsulate(mr.bounds);
             }
-            if (hasBounds)
+            if (hasBounds && !name.Contains("BoostArch") && !name.Contains("RoundaboutMonument"))
             {
                 var bc = root.GetComponent<BoxCollider>();
                 if (bc == null) bc = root.AddComponent<BoxCollider>();
@@ -1885,7 +2000,10 @@ public static class BuildWoxsenCampus
         {
             var s = nh65[i];
             if (i % 6 == 0)
-                PlaceFbx("Woxsen_StreetLamp", $"HwyLamp_{i}", s.Pos, s.YawDeg + 90f, props, false);
+            {
+                var lp = PlaceFbx("Woxsen_StreetLamp", $"HwyLamp_{i}", s.Pos, s.YawDeg + 90f, props, false);
+                if (lp != null) _streetLampPositions.Add(lp.transform.position);
+            }
             if (i % 2 == 0)
             {
                 var h = PlaceFbx("Woxsen_BushHedge", $"HwyHedge_{i}", s.Pos, s.YawDeg + 90f, props, false, 1.0f);
@@ -1908,13 +2026,15 @@ public static class BuildWoxsenCampus
             if (i % 2 == 0)
             {
                 PlaceFbx("Woxsen_Tree_Palm", $"PkwyPalm_{i}", s.Pos, (i * 47f) % 360f, props, false, 1.08f);
-                PlaceFbx("Woxsen_StreetLamp", $"PkwyLamp_{i}", s.Pos + perp * 1.8f, s.YawDeg + 90f, props, false);
+                var lp = PlaceFbx("Woxsen_StreetLamp", $"PkwyLamp_{i}", s.Pos + perp * 1.8f, s.YawDeg + 90f, props, false);
+                if (lp != null) _streetLampPositions.Add(lp.transform.position);
             }
             else
             {
                 PlaceFbx("Woxsen_Tree_Cypress", $"PkwyCypress_{i}", s.Pos, (i * 31f) % 360f, props, false, 0.95f);
                 PlaceFbx("Woxsen_FloweringBush", $"PkwyFlower_{i}", s.Pos - perp * 1.6f, (i * 73f) % 360f, props, false, 0.85f);
-                PlaceFbx("Woxsen_StreetLamp", $"PkwyLamp_{i}", s.Pos - perp * 1.8f, s.YawDeg + 90f, props, false);
+                var lp = PlaceFbx("Woxsen_StreetLamp", $"PkwyLamp_{i}", s.Pos - perp * 1.8f, s.YawDeg + 90f, props, false);
+                if (lp != null) _streetLampPositions.Add(lp.transform.position);
             }
         }
 
@@ -1924,7 +2044,8 @@ public static class BuildWoxsenCampus
             var s = campus[i];
             if (i % 2 == 0)
             {
-                PlaceFbx("Woxsen_StreetLamp", $"CampLamp_{i}", s.Pos, s.YawDeg + 90f, props, false, 0.92f);
+                var lp = PlaceFbx("Woxsen_StreetLamp", $"CampLamp_{i}", s.Pos, s.YawDeg + 90f, props, false, 0.92f);
+                if (lp != null) _streetLampPositions.Add(lp.transform.position);
                 if (i % 4 == 0)
                 {
                     var h = PlaceFbx("Woxsen_BushHedge", $"CampHedge_{i}", s.Pos, s.YawDeg + 90f, props, false, 1.0f);
@@ -2576,14 +2697,14 @@ public static class BuildWoxsenCampus
             downsample: true, samplesEnumIndex: 2, blurEnumIndex: 1);
 
         // Configure native URP 17 FullScreenPassRendererFeature for raymarched volumetric fog
-        Material volFogPc = CreateOrUpdateVolumetricFogMaterial(
+        _volFogPcMat = CreateOrUpdateVolumetricFogMaterial(
             $"{MatDir}/Mat_VolumetricFog_PC.mat", stepCount: 16f, maxDist: 400f);
-        Material volFogMobile = CreateOrUpdateVolumetricFogMaterial(
+        _volFogMobileMat = CreateOrUpdateVolumetricFogMaterial(
             $"{MatDir}/Mat_VolumetricFog_Mobile.mat", stepCount: 12f, maxDist: 260f);
-        if (volFogPc != null)
-            ConfigureRendererVolumetricFog("Assets/Settings/PC_Renderer.asset", volFogPc);
-        if (volFogMobile != null)
-            ConfigureRendererVolumetricFog("Assets/Settings/Mobile_Renderer.asset", volFogMobile);
+        if (_volFogPcMat != null)
+            ConfigureRendererVolumetricFog("Assets/Settings/PC_Renderer.asset", _volFogPcMat);
+        if (_volFogMobileMat != null)
+            ConfigureRendererVolumetricFog("Assets/Settings/Mobile_Renderer.asset", _volFogMobileMat);
     }
 
     private static Material CreateOrUpdateVolumetricFogMaterial(string assetPath, float stepCount, float maxDist)
@@ -2774,7 +2895,50 @@ public static class BuildWoxsenCampus
         var uLight = lightGO.AddComponent<UniversalAdditionalLightData>();
         uLight.usePipelineSettings = true;
         uLight.softShadowQuality = SoftShadowQuality.High;
+        // Seamless procedural cloud shadow cookie drifting across campus & hills
+        Texture2D cloudCookie = BuildCloudShadowCookieTexture();
+        if (cloudCookie != null)
+        {
+            sun.cookie = cloudCookie;
+            uLight.lightCookieSize = new Vector2(480f, 480f);
+        }
+        // Subtle URP SRP sun lens flare (occluded cleanly behind Main Gate & towers!)
+        var flareData = BuildSunFlareAsset();
+        var sunFlare = lightGO.AddComponent<LensFlareComponentSRP>();
+        sunFlare.lensFlareData = flareData;
+        sunFlare.intensity = 0.32f;
+        sunFlare.scale = 1.0f;
+        sunFlare.useOcclusion = true;
+        sunFlare.allowOffScreen = false;
         RenderSettings.sun = sun;
+
+        // 4 local box-projected Reflection Probes (OnAwake, 256px HDR, WebGL2-safe)
+        var probes = new List<ReflectionProbe>();
+        var probeSpecs = new (string name, Vector2 posXZ, float y, Vector3 size)[]
+        {
+            ("Probe_MainGate",        V(82f, 162f),   6f,  new Vector3(140f, 50f, 140f)),
+            ("Probe_AdminRoundabout", V(80f, -60f),   10f, new Vector3(260f, 70f, 220f)),
+            ("Probe_HostelBasin",     V(-10f, -390f), 12f, new Vector3(280f, 90f, 240f)),
+            ("Probe_SportsOval",      V(-45f, -550f), 10f, new Vector3(280f, 60f, 260f)),
+        };
+        var probeRoot = new GameObject("Reflection_Probes").transform;
+        probeRoot.SetParent(envParent, false);
+        foreach (var ps in probeSpecs)
+        {
+            var pgo = new GameObject(ps.name);
+            pgo.transform.SetParent(probeRoot, false);
+            pgo.transform.position = new Vector3(ps.posXZ.x, ps.y, ps.posXZ.y);
+            var rp = pgo.AddComponent<ReflectionProbe>();
+            rp.mode = ReflectionProbeMode.Realtime;
+            rp.refreshMode = ReflectionProbeRefreshMode.OnAwake;
+            rp.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
+            rp.resolution = 256;
+            rp.hdr = true;
+            rp.boxProjection = true;
+            rp.size = ps.size;
+            rp.intensity = 1.0f;
+            probes.Add(rp);
+        }
 
         // Shared URP 17 planar reflection manager for Woxsen's water bodies
         var reflGO = new GameObject("Water_PlanarReflections");
@@ -2823,7 +2987,26 @@ public static class BuildWoxsenCampus
         st.balance.Override(10f);
         AssetDatabase.AddObjectToAsset(st, profile);
 
+        // Speed-coupled Chromatic Aberration (driven by F1CameraRig; NO Motion Blur!)
+        var chrom = profile.Add<ChromaticAberration>(true);
+        chrom.intensity.Override(0f);
+        AssetDatabase.AddObjectToAsset(chrom, profile);
+
         EditorUtility.SetDirty(profile);
+
+        // Runtime Atmosphere & Time-of-Day controller ([T] to cycle Afternoon / Sunset / Night)
+        var atmo = envParent.gameObject.AddComponent<WoxsenAtmosphereController>();
+        atmo.ActivePreset = TimeOfDayPreset.Afternoon;
+        atmo.SunLight = sun;
+        atmo.SkyboxMaterial = skyMat;
+        atmo.VolumetricFogPcMat = _volFogPcMat;
+        atmo.VolumetricFogMobileMat = _volFogMobileMat;
+        atmo.EmissiveLampMat = _mats.TryGetValue("Mat_EmissiveWarm", out Material emMat) ? emMat : null;
+        atmo.SunFlare = sunFlare;
+        atmo.ReflectionProbes = probes.ToArray();
+        atmo.StreetLampPositions = _streetLampPositions.ToArray();
+        atmo.CloudCookieSize = new Vector2(480f, 480f);
+        atmo.CloudCookieSpeed = new Vector2(6.5f, 3.8f);
 
         var volGO = new GameObject("Global_Volume");
         volGO.transform.SetParent(envParent, false);
@@ -3143,5 +3326,577 @@ public static class BuildWoxsenCampus
             Directory.CreateDirectory(Path.Combine(Directory.GetCurrentDirectory(), path));
             AssetDatabase.Refresh();
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Realism Upgrade Helpers: Cloud Cookie, Sun Flare, Indian Curbs, Decals,
+    // Speed Breakers, Parked Cars, Grass Tufts & NH-65 Traffic
+    // -----------------------------------------------------------------------
+    private static Texture2D SaveAndLoadPng(string assetPath, Texture2D tex, TextureWrapMode wrap, bool alphaIsTransparency, bool srgb)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(assetPath));
+        File.WriteAllBytes(assetPath, tex.EncodeToPNG());
+        UnityEngine.Object.DestroyImmediate(tex);
+        AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
+        var imp = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+        if (imp != null)
+        {
+            imp.textureType = TextureImporterType.Default;
+            imp.sRGBTexture = srgb;
+            imp.alphaIsTransparency = alphaIsTransparency;
+            imp.wrapMode = wrap;
+            imp.filterMode = FilterMode.Bilinear;
+            imp.mipmapEnabled = true;
+            imp.SaveAndReimport();
+        }
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+    }
+
+    private static Texture2D BuildCloudShadowCookieTexture()
+    {
+        const int sz = 256;
+        var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+        for (int y = 0; y < sz; y++)
+        {
+            float v = y / (float)sz;
+            for (int x = 0; x < sz; x++)
+            {
+                float u = x / (float)sz;
+                float n = PeriodicFbm(u, v, 3, 4, 911, 0.52f);
+                float lum = Mathf.Lerp(1.0f, 0.74f, Mathf.SmoothStep(0.46f, 0.78f, n));
+                tex.SetPixel(x, y, new Color(lum, lum, lum, 1f));
+            }
+        }
+        tex.Apply();
+        return SaveAndLoadPng($"{TexDir}/Tex_CloudShadowCookie.png", tex, TextureWrapMode.Repeat, false, false);
+    }
+
+    private static Texture2D BuildIndianCurbTexture()
+    {
+        const int w = 256, h = 64;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        Color yel = WoxsenPalette.CurbYellow;
+        Color blk = WoxsenPalette.SteelCharcoal;
+        for (int y = 0; y < h; y++)
+        {
+            float v = y / (float)h;
+            for (int x = 0; x < w; x++)
+            {
+                float u = x / (float)w;
+                bool isYellow = (Mathf.FloorToInt(u * 4f) % 2) == 0;
+                float grime = 0.86f + 0.14f * PeriodicFbm(u, v, 6, 3, 211);
+                Color c = (isYellow ? yel : blk) * grime;
+                c.a = 1f;
+                tex.SetPixel(x, y, c);
+            }
+        }
+        tex.Apply();
+        return SaveAndLoadPng($"{TexDir}/Tex_IndianCurb_Albedo.png", tex, TextureWrapMode.Repeat, false, true);
+    }
+
+    private static Texture2D BuildSpeedBreakerTexture()
+    {
+        const int w = 256, h = 64;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        Color yel = WoxsenPalette.CurbYellow;
+        Color wht = WoxsenPalette.GoalWhite;
+        Color blk = WoxsenPalette.SteelCharcoal;
+        for (int y = 0; y < h; y++)
+        {
+            float v = y / (float)h;
+            for (int x = 0; x < w; x++)
+            {
+                float u = x / (float)w;
+                float band = Mathf.Repeat(u * 4f, 1f);
+                Color c = band < 0.45f ? yel : (band < 0.65f ? blk : wht);
+                float edge = (v < 0.12f || v > 0.88f) ? 0.82f : 1.0f;
+                tex.SetPixel(x, y, new Color(c.r * edge, c.g * edge, c.b * edge, 1f));
+            }
+        }
+        tex.Apply();
+        return SaveAndLoadPng($"{TexDir}/Tex_SpeedBreaker.png", tex, TextureWrapMode.Repeat, false, true);
+    }
+
+    private static Texture2D BuildSkidMarkTexture()
+    {
+        const int w = 128, h = 256;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        Color c = WoxsenPalette.SkidMarkCharcoal;
+        for (int y = 0; y < h; y++)
+        {
+            float v = y / (float)(h - 1);
+            float endFade = Mathf.SmoothStep(0f, 0.18f, v) * Mathf.SmoothStep(0f, 0.18f, 1f - v);
+            for (int x = 0; x < w; x++)
+            {
+                float u = x / (float)(w - 1);
+                float tL = Mathf.Exp(-Mathf.Pow((u - 0.22f) / 0.09f, 2f));
+                float tR = Mathf.Exp(-Mathf.Pow((u - 0.78f) / 0.09f, 2f));
+                float streak = 0.75f + 0.25f * PeriodicFbm(u * 3f, v * 2f, 4, 2, 55);
+                float a = Mathf.Clamp01((tL + tR) * endFade * streak * 0.62f);
+                tex.SetPixel(x, y, new Color(c.r, c.g, c.b, a));
+            }
+        }
+        tex.Apply();
+        return SaveAndLoadPng($"{TexDir}/Tex_SkidMark.png", tex, TextureWrapMode.Clamp, true, true);
+    }
+
+    private static Texture2D BuildPuddleTexture()
+    {
+        const int sz = 128;
+        var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+        Color c = WoxsenPalette.WaterDeepTeal;
+        for (int y = 0; y < sz; y++)
+        {
+            float v = y / (float)(sz - 1);
+            for (int x = 0; x < sz; x++)
+            {
+                float u = x / (float)(sz - 1);
+                float d = Vector2.Distance(new Vector2(u, v), new Vector2(0.5f, 0.5f)) * 2f;
+                float n = PeriodicFbm(u, v, 4, 3, 307);
+                float a = Mathf.Clamp01((0.92f - d + (n - 0.5f) * 0.45f) * 2.2f) * 0.58f;
+                tex.SetPixel(x, y, new Color(c.r, c.g, c.b, a));
+            }
+        }
+        tex.Apply();
+        return SaveAndLoadPng($"{TexDir}/Tex_RoadPuddle.png", tex, TextureWrapMode.Clamp, true, true);
+    }
+
+    private static Texture2D BuildGrassTuftTexture()
+    {
+        const int w = 128, h = 128;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        Color baseC = WoxsenPalette.FoliageDark;
+        Color tipC = WoxsenPalette.FoliageMid;
+        Color dryC = WoxsenPalette.FieldHarvest;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                tex.SetPixel(x, y, new Color(baseC.r, baseC.g, baseC.b, 0f));
+
+        var rng = new System.Random(404);
+        for (int b = 0; b < 22; b++)
+        {
+            float bx = 14f + (float)rng.NextDouble() * (w - 28f);
+            float lean = ((float)rng.NextDouble() - 0.5f) * 34f;
+            float bh = 58f + (float)rng.NextDouble() * 58f;
+            float bw = 3.2f + (float)rng.NextDouble() * 3.0f;
+            bool dry = rng.NextDouble() < 0.25;
+            Color bladeTip = dry ? dryC : tipC;
+            for (int iy = 0; iy < (int)bh && iy < h; iy++)
+            {
+                float t = iy / bh;
+                float cx = bx + lean * t * t;
+                float halfW = bw * (1f - t * 0.88f);
+                Color col = Color.Lerp(baseC, bladeTip, t);
+                col.a = 1f;
+                int x0 = Mathf.Max(0, Mathf.FloorToInt(cx - halfW));
+                int x1 = Mathf.Min(w - 1, Mathf.CeilToInt(cx + halfW));
+                for (int ix = x0; ix <= x1; ix++)
+                    tex.SetPixel(ix, iy, col);
+            }
+        }
+        tex.Apply();
+        return SaveAndLoadPng($"{TexDir}/Tex_GrassTuft_Albedo.png", tex, TextureWrapMode.Clamp, true, true);
+    }
+
+    private static Material BuildTransparentDecalMaterial(string name, Texture2D tex, float smoothness, float metallic)
+    {
+        string path = $"{MatDir}/{name}.mat";
+        Shader sh = Shader.Find("Universal Render Pipeline/Lit");
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null) { mat = new Material(sh) { name = name }; AssetDatabase.CreateAsset(mat, path); }
+        else mat.shader = sh;
+        mat.SetTexture("_BaseMap", tex);
+        mat.SetColor("_BaseColor", WoxsenPalette.GoalWhite);
+        mat.SetFloat("_Smoothness", smoothness);
+        mat.SetFloat("_Metallic", metallic);
+        mat.SetFloat("_Surface", 1f);
+        mat.SetFloat("_Blend", 0f);
+        mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+        mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+        mat.SetInt("_ZWrite", 0);
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.renderQueue = 2980;
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
+    private static LensFlareDataSRP BuildSunFlareAsset()
+    {
+        const string flarePath = "Assets/_Project/Settings/WoxsenSunFlare.asset";
+        var existing = AssetDatabase.LoadAssetAtPath<LensFlareDataSRP>(flarePath);
+        if (existing != null) AssetDatabase.DeleteAsset(flarePath);
+
+        var data = ScriptableObject.CreateInstance<LensFlareDataSRP>();
+        data.elements = new[]
+        {
+            new LensFlareDataElementSRP
+            {
+                visible = true,
+                flareType = SRPLensFlareType.Circle,
+                position = 0f,
+                uniformScale = 0.55f,
+                sizeXY = Vector2.one,
+                tint = WoxsenPalette.SunKey,
+                modulateByLightColor = true,
+                fallOff = 2.4f,
+                edgeOffset = 0.35f,
+                localIntensity = 0.65f,
+            },
+            new LensFlareDataElementSRP
+            {
+                visible = true,
+                flareType = SRPLensFlareType.Ring,
+                position = 0.42f,
+                uniformScale = 0.24f,
+                sizeXY = Vector2.one,
+                ringThickness = 0.12f,
+                tint = WoxsenPalette.FresnelWarmRim,
+                modulateByLightColor = true,
+                fallOff = 1.6f,
+                localIntensity = 0.22f,
+            }
+        };
+        AssetDatabase.CreateAsset(data, flarePath);
+        EditorUtility.SetDirty(data);
+        return data;
+    }
+
+    private static Mesh BuildSpeedBreakerMesh()
+    {
+        string meshPath = $"{MeshDir}/Woxsen_SpeedBreaker.asset";
+        var m = new Mesh { name = "Woxsen_SpeedBreaker" };
+        const float halfW = 5.1f, halfL = 0.80f, peakH = 0.13f;
+        const int segs = 8;
+        var verts = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var tris = new List<int>();
+        for (int i = 0; i <= segs; i++)
+        {
+            float t = i / (float)segs;
+            float z = Mathf.Lerp(-halfL, halfL, t);
+            float y = Mathf.Sin(t * Mathf.PI) * peakH;
+            verts.Add(new Vector3(-halfW, y, z));
+            verts.Add(new Vector3( halfW, y, z));
+            uvs.Add(new Vector2(0f, t));
+            uvs.Add(new Vector2(1f, t));
+            if (i < segs)
+            {
+                int k = i * 2;
+                tris.Add(k); tris.Add(k + 2); tris.Add(k + 1);
+                tris.Add(k + 1); tris.Add(k + 2); tris.Add(k + 3);
+            }
+        }
+        m.SetVertices(verts);
+        m.SetUVs(0, uvs);
+        m.SetTriangles(tris, 0);
+        m.RecalculateNormals();
+        m.RecalculateBounds();
+        SaveMeshAsset(m, meshPath);
+        return m;
+    }
+
+    private static void BuildRoadWearSpeedBreakersAndProps(Transform terrainParent, Transform propsParent, Transform highwayParent)
+    {
+        var decalRoot = new GameObject("RoadWear_And_SpeedBreakers").transform;
+        decalRoot.SetParent(terrainParent, false);
+
+        // 1) Tire skid mark strips on roundabouts, Main Gate braking zone & Admin turns
+        var skidSpecs = new (Vector2 pos, float yaw, float w, float l)[]
+        {
+            (Vector2.Lerp(MainGateJunction, V(52f, 102f), 0.16f) + new Vector2(10.5f, -3.5f), 206f, 2.6f, 14f),
+            (V(0f, 26f),   0f,   2.8f, 12f),
+            (V(26f, 0f),   90f,  2.8f, 12f),
+            (V(-26f, 0f),  90f,  2.8f, 12f),
+            (V(34f, -55f), 45f,  2.6f, 12f),
+            (V(-53f, -346f), 15f, 2.6f, 12f),
+            (V(-34f, -369f), 90f, 2.4f, 11f),
+        };
+        for (int i = 0; i < skidSpecs.Length; i++)
+        {
+            var sp = skidSpecs[i];
+            var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            q.name = $"RoadSkid_{i}";
+            UnityEngine.Object.DestroyImmediate(q.GetComponent<Collider>());
+            q.transform.SetParent(decalRoot, false);
+            q.transform.position = new Vector3(sp.pos.x, GetTerrainHeight(sp.pos.x, sp.pos.y) + 0.08f, sp.pos.y);
+            q.transform.rotation = Quaternion.Euler(90f, sp.yaw, 0f);
+            q.transform.localScale = new Vector3(sp.w, sp.l, 1f);
+            var mr = q.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = _mats["Mat_RoadSkid"];
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        // 2) Reflective roadside monsoon puddles (12 soft decals)
+        var puddleSpecs = new (Vector2 pos, float sz)[]
+        {
+            (V(72f, 142f), 5.8f), (V(42f, 82f), 6.2f), (V(86f, -52f), 5.0f), (V(172f, -50f), 6.4f),
+            (V(212f, -110f), 5.4f), (V(132f, -158f), 5.8f), (V(-14f, -210f), 6.2f), (V(-44f, -310f), 5.2f),
+            (V(-76f, -456f), 5.6f), (V(-100f, -560f), 6.4f), (V(245f, 155f), 7.2f), (V(540f, 92f), 7.5f),
+        };
+        for (int i = 0; i < puddleSpecs.Length; i++)
+        {
+            var pp = puddleSpecs[i];
+            var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            q.name = $"RoadPuddle_{i}";
+            UnityEngine.Object.DestroyImmediate(q.GetComponent<Collider>());
+            q.transform.SetParent(decalRoot, false);
+            q.transform.position = new Vector3(pp.pos.x, GetTerrainHeight(pp.pos.x, pp.pos.y) + 0.075f, pp.pos.y);
+            q.transform.rotation = Quaternion.Euler(90f, i * 37f, 0f);
+            q.transform.localScale = new Vector3(pp.sz, pp.sz * 0.72f, 1f);
+            var mr = q.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = _mats["Mat_RoadPuddle"];
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        // 3) 5 Physical 3D Indian Speed Breakers + Diamond Yellow Warning Signs
+        Mesh sbMesh = BuildSpeedBreakerMesh();
+        var sbSpecs = new (Vector2 pos, float yaw, string label)[]
+        {
+            (Vector2.Lerp(MainGateJunction, V(52f, 102f), 0.42f), 206f, "EntranceParkway"),
+            (V(105f, -52f), 90f, "AdminAvenue"),
+            (V(-38f, -305f), 166f, "PreRoundabout2"),
+            (V(2f, -369f), 90f, "HostelEastSpur"),
+            (V(-84f, -482f), 165f, "LowerOval"),
+        };
+        foreach (var sb in sbSpecs)
+        {
+            float y = GetTerrainHeight(sb.pos.x, sb.pos.y);
+            var go = new GameObject($"SpeedBreaker_{sb.label}");
+            go.transform.SetParent(decalRoot, false);
+            go.transform.position = new Vector3(sb.pos.x, y + 0.04f, sb.pos.y);
+            go.transform.rotation = Quaternion.Euler(0f, sb.yaw, 0f);
+            go.AddComponent<MeshFilter>().sharedMesh = sbMesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = _mats["Mat_SpeedBreaker"];
+            go.AddComponent<MeshCollider>().sharedMesh = sbMesh;
+
+            // Diamond yellow warning sign on right curb
+            Vector3 signOff = go.transform.right * 7.2f;
+            var pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            pole.name = $"SpeedBreakerSign_{sb.label}";
+            UnityEngine.Object.DestroyImmediate(pole.GetComponent<Collider>());
+            pole.transform.SetParent(propsParent, false);
+            pole.transform.position = new Vector3(sb.pos.x + signOff.x, y + 1.35f, sb.pos.y + signOff.z);
+            pole.transform.localScale = new Vector3(0.11f, 1.35f, 0.11f);
+            pole.GetComponent<MeshRenderer>().sharedMaterial = _mats["Mat_SteelCharcoal"];
+
+            var diamond = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            UnityEngine.Object.DestroyImmediate(diamond.GetComponent<Collider>());
+            diamond.transform.SetParent(pole.transform, false);
+            diamond.transform.localPosition = new Vector3(0f, 1.0f, 0f);
+            diamond.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            diamond.transform.localScale = new Vector3(5.8f, 0.48f, 0.65f);
+            diamond.GetComponent<MeshRenderer>().sharedMaterial = _mats["Mat_AutoYellow"];
+        }
+
+        // 4) Green Woxsen Campus Directional Signboards
+        var signSpecs = new (Vector2 pos, float yaw)[]
+        {
+            (V(24f, 12f), 140f),
+            (V(52f, -44f), 90f),
+            (V(-64f, -356f), 20f),
+        };
+        for (int i = 0; i < signSpecs.Length; i++)
+        {
+            var sg = signSpecs[i];
+            float y = GetTerrainHeight(sg.pos.x, sg.pos.y);
+            var root = new GameObject($"CampusSign_{i}");
+            root.transform.SetParent(propsParent, false);
+            root.transform.position = new Vector3(sg.pos.x, y, sg.pos.y);
+            root.transform.rotation = Quaternion.Euler(0f, sg.yaw, 0f);
+            var pL = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            UnityEngine.Object.DestroyImmediate(pL.GetComponent<Collider>());
+            pL.transform.SetParent(root.transform, false);
+            pL.transform.localPosition = new Vector3(-1.35f, 1.6f, 0f);
+            pL.transform.localScale = new Vector3(0.12f, 1.6f, 0.12f);
+            pL.GetComponent<MeshRenderer>().sharedMaterial = _mats["Mat_SteelCharcoal"];
+            var pR = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            UnityEngine.Object.DestroyImmediate(pR.GetComponent<Collider>());
+            pR.transform.SetParent(root.transform, false);
+            pR.transform.localPosition = new Vector3(1.35f, 1.6f, 0f);
+            pR.transform.localScale = new Vector3(0.12f, 1.6f, 0.12f);
+            pR.GetComponent<MeshRenderer>().sharedMaterial = _mats["Mat_SteelCharcoal"];
+            var board = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            UnityEngine.Object.DestroyImmediate(board.GetComponent<Collider>());
+            board.transform.SetParent(root.transform, false);
+            board.transform.localPosition = new Vector3(0f, 2.75f, 0f);
+            board.transform.localScale = new Vector3(3.4f, 1.35f, 0.14f);
+            board.GetComponent<MeshRenderer>().sharedMaterial = _mats["Mat_SignGreen"];
+            var stripe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            UnityEngine.Object.DestroyImmediate(stripe.GetComponent<Collider>());
+            stripe.transform.SetParent(root.transform, false);
+            stripe.transform.localPosition = new Vector3(0f, 2.75f, 0.08f);
+            stripe.transform.localScale = new Vector3(2.8f, 0.16f, 0.04f);
+            stripe.GetComponent<MeshRenderer>().sharedMaterial = _mats["Mat_GoalWhite"];
+        }
+
+        // 5) NH-65 White/Yellow Kilometer Stones along the highway edge
+        for (int i = 0; i < Nh65Points.Length - 1; i++)
+        {
+            Vector2 a = Nh65Points[i], b = Nh65Points[i + 1];
+            Vector2 dir = (b - a).normalized;
+            Vector2 perp = new Vector2(-dir.y, dir.x);
+            for (float f = 0.25f; f < 0.9f; f += 0.5f)
+            {
+                Vector2 p = Vector2.Lerp(a, b, f) + perp * 22.5f;
+                var stone = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                stone.name = $"NH65_KmStone_{i}_{f:F2}";
+                UnityEngine.Object.DestroyImmediate(stone.GetComponent<Collider>());
+                stone.transform.SetParent(highwayParent, false);
+                stone.transform.position = new Vector3(p.x, 0.42f, p.y);
+                stone.transform.localScale = new Vector3(0.75f, 0.85f, 0.42f);
+                stone.GetComponent<MeshRenderer>().sharedMaterial = _mats["Mat_GoalWhite"];
+                var cap = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                UnityEngine.Object.DestroyImmediate(cap.GetComponent<Collider>());
+                cap.transform.SetParent(stone.transform, false);
+                cap.transform.localPosition = new Vector3(0f, 0.52f, 0f);
+                cap.transform.localScale = new Vector3(1.02f, 0.34f, 1.02f);
+                cap.GetComponent<MeshRenderer>().sharedMaterial = _mats["Mat_AutoYellow"];
+            }
+        }
+
+        // 6) ~18 Parked Campus Cars tucked safely off-road near Admin & Hostels
+        var parkedRoot = new GameObject("ParkedCampusCars").transform;
+        parkedRoot.SetParent(propsParent, false);
+        var rng = new System.Random(77);
+        Material[] carCols = { _mats["Mat_GoalWhite"], _mats["Mat_TruckBlue"], _mats["Mat_WoxsenCoral"], _mats["Mat_BrushedMetal"], _mats["Mat_AutoYellow"] };
+        int pIdx = 0;
+        // Row beside Admin Block parking apron (off-road!)
+        for (int i = 0; i < 10; i++)
+            SpawnParkedCar(parkedRoot, $"ParkedAdmin_{pIdx++}", V(74f + i * 5.2f, -66f), 0f, carCols[rng.Next(carCols.Length)]);
+        // Row beside Hostel East courtyard (off-road!)
+        for (int i = 0; i < 8; i++)
+            SpawnParkedCar(parkedRoot, $"ParkedHostel_{pIdx++}", V(-12f + i * 5.2f, -342f), 90f, carCols[rng.Next(carCols.Length)]);
+    }
+
+    private static void SpawnParkedCar(Transform parent, string name, Vector2 posXZ, float yaw, Material bodyMat)
+    {
+        float y = GetTerrainHeight(posXZ.x, posXZ.y);
+        var root = new GameObject(name);
+        root.transform.SetParent(parent, false);
+        root.transform.position = new Vector3(posXZ.x, y, posXZ.y);
+        root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+
+        void Box(string n, Vector3 lp, Vector3 ls, Material m)
+        {
+            var c = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            c.name = n;
+            UnityEngine.Object.DestroyImmediate(c.GetComponent<Collider>());
+            c.transform.SetParent(root.transform, false);
+            c.transform.localPosition = lp;
+            c.transform.localScale = ls;
+            c.GetComponent<MeshRenderer>().sharedMaterial = m;
+        }
+        Box("Body", new Vector3(0f, 0.56f, 0f), new Vector3(1.72f, 0.64f, 3.85f), bodyMat);
+        Box("Cabin", new Vector3(0f, 1.12f, -0.22f), new Vector3(1.48f, 0.56f, 2.15f), bodyMat);
+        Box("Glass", new Vector3(0f, 1.10f, 0.86f), new Vector3(1.34f, 0.38f, 0.08f), _mats["Mat_GlazingTeal"]);
+        foreach (float z in new[] { 1.22f, -1.22f })
+        {
+            Box($"WL_{z}", new Vector3(-0.82f, 0.30f, z), new Vector3(0.24f, 0.60f, 0.60f), _mats["Mat_SteelCharcoal"]);
+            Box($"WR_{z}", new Vector3( 0.82f, 0.30f, z), new Vector3(0.24f, 0.60f, 0.60f), _mats["Mat_SteelCharcoal"]);
+        }
+    }
+
+    private static int BuildGrassTuftsChunk(Transform propsParent)
+    {
+        var rng = new System.Random(808);
+        var verts = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var tris = new List<int>();
+        int count = 0;
+
+        bool IsClearOfRoadsAndCourts(Vector2 p)
+        {
+            if (Vector2.Distance(p, Roundabout1Pos) < 42f) return false;
+            if (Vector2.Distance(p, Roundabout2Pos) < 34f) return false;
+            foreach (var poly in _allRoadsForFlattening)
+                if (DistToPolyline(p, poly) < 16f) return false;
+            if (DistToPolyline(p, OffroadShortcut) < 6.5f) return false;
+            if (Vector2.Distance(p, CricketCenter) < 110f) return false;
+            if (Vector2.Distance(p, FootballCenter) < 92f) return false;
+            if (Vector2.Distance(p, TurfsCenter) < 88f) return false;
+            if (Vector2.Distance(p, OvalCenter) < 34f) return false;
+            if (InsideAmphitheaterCutout(p.x, p.y)) return false;
+            return true;
+        }
+
+        void AddCrossQuad(Vector3 center, float size, float yawRad)
+        {
+            float hw = size * 0.5f;
+            float h = size * 0.72f;
+            for (int k = 0; k < 2; k++)
+            {
+                float a = yawRad + k * Mathf.PI * 0.5f;
+                Vector3 side = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * hw;
+                int i = verts.Count;
+                verts.Add(center - side);
+                verts.Add(center + side);
+                verts.Add(center + side + Vector3.up * h);
+                verts.Add(center - side + Vector3.up * h);
+                uvs.Add(new Vector2(0f, 0f));
+                uvs.Add(new Vector2(1f, 0f));
+                uvs.Add(new Vector2(1f, 1f));
+                uvs.Add(new Vector2(0f, 1f));
+                tris.Add(i); tris.Add(i + 2); tris.Add(i + 1);
+                tris.Add(i); tris.Add(i + 3); tris.Add(i + 2);
+            }
+            count++;
+        }
+
+        // Scatter ~1,800 crossed-quad tufts along campus/offroad verges and hostel slopes
+        int attempts = 0;
+        while (count < 1800 && attempts < 7000)
+        {
+            attempts++;
+            float rx = Mathf.Lerp(-360f, 380f, (float)rng.NextDouble());
+            float rz = Mathf.Lerp(-820f, 340f, (float)rng.NextDouble());
+            Vector2 p = new Vector2(rx, rz);
+            if (!IsClearOfRoadsAndCourts(p)) continue;
+
+            // Bias density closer to roads/offroad verges for natural edge framing!
+            float near = 999f;
+            foreach (var poly in _allRoadsForFlattening) near = Mathf.Min(near, DistToPolyline(p, poly));
+            near = Mathf.Min(near, DistToPolyline(p, OffroadShortcut));
+            if (near > 85f && rng.NextDouble() > 0.25) continue;
+
+            float y = GetTerrainHeight(rx, rz);
+            if (y > 28f) continue;
+            float sz = 0.95f + (float)rng.NextDouble() * 0.85f;
+            AddCrossQuad(new Vector3(rx, y - 0.05f, rz), sz, (float)rng.NextDouble() * Mathf.PI);
+        }
+
+        var mesh = new Mesh { name = "Woxsen_GrassTufts", indexFormat = IndexFormat.UInt32 };
+        mesh.SetVertices(verts);
+        mesh.SetUVs(0, uvs);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        mesh.RecalculateTangents();
+        mesh.RecalculateBounds();
+        SaveMeshAsset(mesh, $"{MeshDir}/Woxsen_GrassTufts.asset");
+
+        var go = new GameObject("Woxsen_GrassTufts");
+        go.transform.SetParent(propsParent, false);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = _mats["Mat_GrassTuft"];
+        mr.shadowCastingMode = ShadowCastingMode.Off;
+        return count;
+    }
+
+    private static void SetupIndianTraffic(Transform highwayParent)
+    {
+        var mgr = highwayParent.gameObject.AddComponent<IndianTrafficManager>();
+        mgr.HighwayWaypoints = Nh65Points;
+        mgr.VehicleCount = 14;
+        mgr.LaneOffset = 9.5f;
+        mgr.MatAutoYellow = _mats["Mat_AutoYellow"];
+        mgr.MatAutoGreen = _mats["Mat_AutoGreen"];
+        mgr.MatTruckSaffron = _mats["Mat_TruckSaffron"];
+        mgr.MatTruckBlue = _mats["Mat_TruckBlue"];
+        mgr.MatGoalWhite = _mats["Mat_GoalWhite"];
+        mgr.MatSteelCharcoal = _mats["Mat_SteelCharcoal"];
+        mgr.MatGlazingTeal = _mats["Mat_GlazingTeal"];
+        mgr.MatTireRubber = _mats.TryGetValue("Mat_TireRubber", out Material tr) ? tr : _mats["Mat_SteelCharcoal"];
+        mgr.MatEmissiveWarm = _mats["Mat_EmissiveWarm"];
+        mgr.MatBrakeGlow = _mats.TryGetValue("Mat_BrakeGlow", out Material bg) ? bg : _mats["Mat_WoxsenCoral"];
     }
 }
