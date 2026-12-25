@@ -897,11 +897,20 @@ public static class BuildWoxsenCampus
             }
 
             EnableFresnel("Mat_GlazingTeal",   WoxsenPalette.FresnelSkyRim,  2.8f, 0.78f);
+            EnableFresnel("Mat_HydGlassBlue",  WoxsenPalette.FresnelSkyRim,  2.8f, 0.78f);
+            EnableFresnel("Mat_HydGlassGold",  WoxsenPalette.FresnelWarmRim, 2.8f, 0.72f);
             EnableFresnel("Mat_SolarDark",     WoxsenPalette.FresnelSkyRim,  3.2f, 0.55f);
             EnableFresnel("Mat_BrushedMetal",  WoxsenPalette.FresnelSkyRim,  3.5f, 0.45f);
             EnableFresnel("Mat_SteelCharcoal", WoxsenPalette.FresnelSkyRim,  3.5f, 0.45f);
             EnableFresnel("Mat_WoxsenCoral",   WoxsenPalette.FresnelWarmRim, 3.2f, 0.52f);
             EnableFresnel("Mat_GoalWhite",     WoxsenPalette.FresnelSkyRim,  3.6f, 0.35f);
+            // Prepare Hyderabad residential facade for runtime Sunset/Night window glow
+            if (dict.TryGetValue("Mat_HydResidentialFacade", out Material resMat) && resMat != null)
+            {
+                resMat.EnableKeyword("_EMISSION");
+                resMat.SetColor("_EmissionColor", WoxsenPalette.ContactShadowDark * 0f);
+                EditorUtility.SetDirty(resMat);
+            }
         }
 
         // Realistic Double-Sided Alpha-Cutout Subsurface Foliage Materials
@@ -1069,14 +1078,14 @@ public static class BuildWoxsenCampus
             sky.SetColor("_GroundColor", WoxsenPalette.DeccanEarth);
             sky.SetColor("_SunColor", WoxsenPalette.SunKey);
             sky.SetColor("_CloudColor", WoxsenPalette.GoalWhite);
-            sky.SetColor("_CloudShadowColor", WoxsenPalette.ShadowAmbient);
+            sky.SetColor("_CloudShadowColor", WoxsenPalette.CloudShadowBlue);
             sky.SetFloat("_SunSize", 0.028f);
             sky.SetFloat("_SunHalo", 0.42f);
-            sky.SetFloat("_CloudCoverage", 0.48f);
+            sky.SetFloat("_CloudCoverage", 0.56f);
             sky.SetFloat("_CloudSpeed", 0.012f);
-            sky.SetFloat("_CloudScale", 1.35f);
+            sky.SetFloat("_CloudScale", 1.20f);
             sky.SetFloat("_NightFactor", 0.0f);
-            sky.SetFloat("_Exposure", 1.08f);
+            sky.SetFloat("_Exposure", 1.06f);
         }
         else
         {
@@ -2740,7 +2749,7 @@ public static class BuildWoxsenCampus
         mat.SetFloat("_NoiseScale", 0.014f);
         mat.SetFloat("_NoiseStrength", 0.50f);
         mat.SetFloat("_StepCount", stepCount);
-        mat.SetFloat("_SkyScatterScale", 0.42f);
+        mat.SetFloat("_SkyScatterScale", 0.24f);
 
         EditorUtility.SetDirty(mat);
         return mat;
@@ -2940,6 +2949,19 @@ public static class BuildWoxsenCampus
             probes.Add(rp);
         }
 
+        // Dynamic follow ReflectionProbe for NH-65 & streamed Infinite Hyderabad City
+        var dynProbeGo = new GameObject("Probe_DynamicFollow");
+        dynProbeGo.transform.SetParent(probeRoot, false);
+        var dynProbe = dynProbeGo.AddComponent<ReflectionProbe>();
+        dynProbe.mode = ReflectionProbeMode.Realtime;
+        dynProbe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+        dynProbe.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
+        dynProbe.resolution = 128;
+        dynProbe.hdr = true;
+        dynProbe.boxProjection = false;
+        dynProbe.size = new Vector3(260f, 140f, 260f);
+        dynProbe.intensity = 1.0f;
+
         // Shared URP 17 planar reflection manager for Woxsen's water bodies
         var reflGO = new GameObject("Water_PlanarReflections");
         reflGO.transform.SetParent(envParent, false);
@@ -3004,6 +3026,11 @@ public static class BuildWoxsenCampus
         atmo.EmissiveLampMat = _mats.TryGetValue("Mat_EmissiveWarm", out Material emMat) ? emMat : null;
         atmo.SunFlare = sunFlare;
         atmo.ReflectionProbes = probes.ToArray();
+        atmo.DynamicFollowProbe = dynProbe;
+        var glowList = new List<Material>();
+        foreach (string gm in new[] { "Mat_GlazingTeal", "Mat_HydGlassBlue", "Mat_HydGlassGold", "Mat_HydResidentialFacade" })
+            if (_mats.TryGetValue(gm, out Material gmat) && gmat != null) glowList.Add(gmat);
+        atmo.NightGlowGlassMats = glowList.ToArray();
         atmo.StreetLampPositions = _streetLampPositions.ToArray();
         atmo.CloudCookieSize = new Vector2(480f, 480f);
         atmo.CloudCookieSpeed = new Vector2(6.5f, 3.8f);
@@ -3363,7 +3390,7 @@ public static class BuildWoxsenCampus
             {
                 float u = x / (float)sz;
                 float n = PeriodicFbm(u, v, 3, 4, 911, 0.52f);
-                float lum = Mathf.Lerp(1.0f, 0.74f, Mathf.SmoothStep(0.46f, 0.78f, n));
+                float lum = Mathf.Lerp(1.0f, 0.64f, Mathf.SmoothStep(0.42f, 0.74f, n));
                 tex.SetPixel(x, y, new Color(lum, lum, lum, 1f));
             }
         }

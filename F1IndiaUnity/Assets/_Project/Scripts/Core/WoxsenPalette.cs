@@ -65,8 +65,10 @@ namespace F1India.Core
 
         // Lighting & atmosphere
         public static readonly Color SunKey            = Hex("#FFF0D6");
-        public static readonly Color SkyTop            = Hex("#6FA0C7");
-        public static readonly Color SkyHorizon        = Hex("#DFCBB3");
+        public static readonly Color SkyTop            = Hex("#2B6CB8");
+        public static readonly Color SkyHorizon        = Hex("#DCE6F0");
+        public static readonly Color CloudShadowBlue   = Hex("#6B82A1");
+        public static readonly Color HydNightGlow      = Hex("#FFE2A6");
         public static readonly Color ShadowAmbient     = Hex("#5A6D82");
         public static readonly Color GroundBounce      = Hex("#6E5844");
         public static readonly Color FogTint           = Hex("#D7CCB8");

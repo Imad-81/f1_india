@@ -20,6 +20,10 @@ Shader "Woxsen/FresnelLit"
         _FresnelColor("Fresnel Rim Color", Color) = (0.65, 0.84, 0.97, 1.0)
         _FresnelPower("Fresnel Power", Range(1.0, 8.0)) = 3.4
         _FresnelStrength("Fresnel Strength", Range(0.0, 2.0)) = 0.48
+
+        [Header(Night Window Glow)]
+        _NightGlowColor("Night Window Glow Color", Color) = (1.0, 0.88, 0.65, 1.0)
+        _NightGlow("Night Window Glow", Range(0.0, 4.0)) = 0.0
     }
 
     SubShader
@@ -72,6 +76,8 @@ Shader "Woxsen/FresnelLit"
                 half4  _FresnelColor;
                 half   _FresnelPower;
                 half   _FresnelStrength;
+                half4  _NightGlowColor;
+                half   _NightGlow;
             CBUFFER_END
 
             TEXTURE2D(_BaseMap);            SAMPLER(sampler_BaseMap);
@@ -165,6 +171,19 @@ Shader "Woxsen/FresnelLit"
                 surfaceData.normalTS = normalTS;
                 surfaceData.occlusion = occlusion;
                 surfaceData.emission = half3(0.0, 0.0, 0.0);
+                // Procedural lit architectural window grid for Sunset & Night across campus & Hyderabad skyscrapers
+                if (_NightGlow > 0.001)
+                {
+                    float fy = frac(input.positionWS.y * 0.28);
+                    float floorBand = step(0.24, fy) * step(fy, 0.78);
+                    float2 colCell = floor(input.positionWS.xz * 0.25);
+                    float colGrid = step(0.18, frac((input.positionWS.x + input.positionWS.z) * 0.25));
+                    float floorIdx = floor(input.positionWS.y * 0.28);
+                    float rnd = frac(sin(dot(colCell + float2(floorIdx * 13.7, floorIdx * 7.3), float2(127.1, 311.7))) * 43758.5453);
+                    float wallMask = saturate(1.0 - abs(input.normalWS.y) * 1.4);
+                    float litMask = step(0.45, rnd) * floorBand * colGrid * wallMask;
+                    surfaceData.emission = litMask * _NightGlow * _NightGlowColor.rgb * (0.65 + 0.35 * rnd);
+                }
                 surfaceData.alpha = 1.0;
                 surfaceData.clearCoatMask = 0.0;
                 surfaceData.clearCoatSmoothness = 0.0;

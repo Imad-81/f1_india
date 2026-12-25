@@ -56,6 +56,9 @@ Shader "Woxsen/ProceduralCloudSky"
                 float _Exposure;
             CBUFFER_END
 
+            // Global cloud shadow offset synced by WoxsenAtmosphereController
+            float4 _WoxsenCloudOffset;
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -119,9 +122,9 @@ Shader "Woxsen/ProceduralCloudSky"
                 float3 dir = normalize(input.dirWS);
                 float3 sunDir = normalize(_MainLightPosition.xyz);
 
-                // Sky Rayleigh vertical gradient + warm horizon glow
+                // Sky Rayleigh vertical gradient + clean horizon glow (vibrant azure from low driving angles!)
                 float h = saturate(dir.y);
-                float gradT = pow(h, 0.55);
+                float gradT = pow(h, 0.32);
                 half3 skyCol = lerp(_SkyHorizonColor.rgb, _SkyZenithColor.rgb, gradT);
 
                 // Ground bounce below horizon
@@ -138,9 +141,9 @@ Shader "Woxsen/ProceduralCloudSky"
                 float skyMask = smoothstep(-0.04, 0.04, dir.y);
                 float sunVis = lerp(1.0, 0.25, _NightFactor);
 
-                // Warm horizon belt facing the sun (stronger at golden hour)
-                float horizonBelt = pow(1.0 - h, 4.0) * pow(saturate(sunDot * 0.5 + 0.5), 2.5);
-                skyCol += _SunColor.rgb * horizonBelt * 0.32 * (1.0 - _NightFactor * 0.85);
+                // Tight warm horizon belt facing the sun (stronger at golden hour, never muddies daytime blue)
+                float horizonBelt = pow(1.0 - h, 7.0) * pow(saturate(sunDot * 0.5 + 0.5), 3.0);
+                skyCol += _SunColor.rgb * horizonBelt * 0.22 * (1.0 - _NightFactor * 0.85);
                 skyCol += _SunColor.rgb * (sunHalo * 0.55 + sunDisc * 3.8) * skyMask * sunVis;
 
                 // Twinkling procedural starfield for Night preset
@@ -160,36 +163,39 @@ Shader "Woxsen/ProceduralCloudSky"
                     }
                 }
 
-                // Curved-dome multi-octave cumulus + wispy high cirrus clouds
+                // Curved-dome sculpted cumulus + wispy high cirrus clouds (contrast-expanded Fbm!)
                 if (dir.y > 0.005 && _CloudCoverage > 0.01)
                 {
-                    float2 drift = float2(_Time.y * _CloudSpeed, _Time.y * _CloudSpeed * 0.52);
-                    float2 cloudUV = dir.xz / max(dir.y + 0.16, 0.08) * _CloudScale + drift;
+                    float2 drift = float2(_Time.y * _CloudSpeed, _Time.y * _CloudSpeed * 0.52) + _WoxsenCloudOffset.xy * 0.002;
+                    float2 cloudUV = dir.xz / max(dir.y + 0.22, 0.10) * _CloudScale + drift;
 
-                    float cumulus = Fbm(cloudUV);
-                    float detail = Fbm(cloudUV * 2.3 - drift * 1.4);
-                    float n = cumulus * 0.72 + detail * 0.28;
+                    float base = Fbm(cloudUV);
+                    float detail = Fbm(cloudUV * 2.35 - drift * 1.6);
+                    float raw = saturate((base * 0.72 + detail * 0.28 - 0.30) / 0.36);
 
-                    float thresh = lerp(0.84, 0.42, _CloudCoverage);
-                    float cloudAlpha = smoothstep(thresh, thresh + 0.18, n);
+                    float thresh = lerp(0.76, 0.24, _CloudCoverage);
+                    float cloudAlpha = smoothstep(thresh, thresh + 0.22, raw);
 
-                    // Subtle high cirrus wisps
-                    float cirrus = Fbm(cloudUV * float2(1.1, 2.8) * 0.75 + drift * 0.35);
-                    float cirrusAlpha = smoothstep(0.66, 0.90, cirrus) * 0.24 * _CloudCoverage;
-                    float combinedAlpha = saturate(cloudAlpha + cirrusAlpha);
+                    // High wispy cirrus layer
+                    float cirrusN = Fbm(cloudUV * float2(1.2, 2.9) * 0.7 + drift * 0.4);
+                    float cirrusRaw = saturate((cirrusN - 0.38) / 0.30);
+                    float cirrusAlpha = smoothstep(0.45, 0.85, cirrusRaw) * 0.28 * _CloudCoverage;
+                    float combinedAlpha = saturate(cloudAlpha + cirrusAlpha * (1.0 - cloudAlpha * 0.6));
 
-                    // Forward-lit silver/golden rims & soft underside shading
-                    float2 sunOff = normalize(sunDir.xz + float2(1e-4, 1e-4)) * 0.14;
-                    float nTowardSun = Fbm(cloudUV + sunOff);
-                    float lightSample = saturate(0.68 + (n - nTowardSun) * 2.8);
-                    float forwardGlow = pow(saturate(sunDot), 5.0) * (1.0 - cloudAlpha * 0.55);
+                    // Rich 3D directional cloud lighting (sunlit white/gold tops, cool blue-slate undersides)
+                    float2 sunOff = normalize(sunDir.xz + float2(1e-4, 1e-4)) * 0.18;
+                    float baseSun = Fbm(cloudUV + sunOff);
+                    float detailSun = Fbm((cloudUV + sunOff) * 2.35 - drift * 1.6);
+                    float rawTowardSun = saturate((baseSun * 0.72 + detailSun * 0.28 - 0.30) / 0.36);
+                    float lightSample = saturate(0.48 + (raw - rawTowardSun) * 2.4 + h * 0.15);
+                    float forwardGlow = pow(saturate(sunDot), 6.0) * (1.0 - cloudAlpha * 0.45) * 0.65;
 
                     half3 cloudCol = lerp(_CloudShadowColor.rgb, _CloudColor.rgb, lightSample);
-                    cloudCol += _SunColor.rgb * (forwardGlow * 0.55 * sunVis);
+                    cloudCol += _SunColor.rgb * (forwardGlow * sunVis);
 
-                    // Fade clouds gracefully into horizon mist
-                    float horizonFade = smoothstep(0.03, 0.26, dir.y);
-                    skyCol = lerp(skyCol, cloudCol, combinedAlpha * horizonFade * lerp(0.95, 0.55, _NightFactor));
+                    // Keep towering clouds visible right above the hills & Hyderabad skyline
+                    float horizonFade = smoothstep(0.015, 0.14, dir.y);
+                    skyCol = lerp(skyCol, cloudCol, combinedAlpha * horizonFade * lerp(0.96, 0.52, _NightFactor));
                 }
 
                 return half4(skyCol * _Exposure, 1.0);

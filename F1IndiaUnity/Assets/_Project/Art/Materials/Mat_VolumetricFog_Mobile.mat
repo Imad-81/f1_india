@@ -36,7 +36,7 @@ Material:
     - _NoiseScale: 0.014
     - _NoiseStrength: 0.5
     - _ScatterIntensity: 0.58
-    - _SkyScatterScale: 0.42
+    - _SkyScatterScale: 0.24
     - _StepCount: 12
     m_Colors:
     - _FogAmbientColor: {r: 0.54509807, g: 0.65882355, b: 0.76862746, a: 1}

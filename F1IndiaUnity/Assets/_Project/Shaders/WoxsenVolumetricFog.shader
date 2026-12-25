@@ -16,7 +16,7 @@ Shader "Woxsen/VolumetricFog"
         _NoiseScale ("Noise World Scale", Range(0.002, 0.08)) = 0.014
         _NoiseStrength ("Noise Contrast", Range(0.0, 1.0)) = 0.50
         _StepCount ("Raymarch Steps", Range(8.0, 24.0)) = 16.0
-        _SkyScatterScale ("Horizon Sky Shaft Scale", Range(0.0, 1.0)) = 0.42
+        _SkyScatterScale ("Horizon Sky Shaft Scale", Range(0.0, 1.0)) = 0.24
     }
 
     SubShader
@@ -63,6 +63,9 @@ Shader "Woxsen/VolumetricFog"
                 float _StepCount;
                 float _SkyScatterScale;
             CBUFFER_END
+
+            // Global cloud shadow offset synced by WoxsenAtmosphereController
+            float4 _WoxsenCloudOffset;
 
             // Interleaved Gradient Noise (Jimenez) for banding-free raymarch jitter
             float InterleavedGradientNoise(float2 pixelPos)
@@ -142,6 +145,9 @@ Shader "Woxsen/VolumetricFog"
                     // Sample 3D cascade shadowmap directly (true bypasses screen-space shadow branch)
                     float4 shadowCoord = TransformWorldToShadowCoord(samplePos, true);
                     half shadowAtten = SampleMainLightRealtimeShadow(shadowCoord, true);
+                    // Gentle drifting overhead-cloud modulation across sunlit volumetric beams
+                    float cWave = 0.82 + 0.18 * sin((samplePos.x + _WoxsenCloudOffset.x) * 0.014) * cos((samplePos.z + _WoxsenCloudOffset.y) * 0.014);
+                    shadowAtten *= cWave;
 
                     float3 ambientTerm = _FogAmbientColor.rgb * (_AmbientIntensity * lerp(0.28, 1.0, shadowAtten));
                     float3 scatterTerm = _FogScatterColor.rgb * mainLight.color * (phase * _ScatterIntensity * shadowAtten);
@@ -167,7 +173,7 @@ Shader "Woxsen/VolumetricFog"
                 }
                 else if (isSky)
                 {
-                    float horizonMask = _SkyScatterScale * pow(saturate(1.0 - max(rayDir.y, 0.0) * 2.2), 1.6);
+                    float horizonMask = _SkyScatterScale * pow(saturate(1.0 - max(rayDir.y, 0.0) * 4.0), 2.2);
                     accumLight *= horizonMask;
                     transmittance = lerp(1.0, transmittance, horizonMask);
                 }

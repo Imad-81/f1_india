@@ -1,0 +1,53 @@
+name: Build WebGL and Deploy to Vercel
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    name: Build Unity WebGL & Deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: F1IndiaUnity/Library
+          key: Library-WebGL-${{ hashFiles('F1IndiaUnity/Assets/**', 'F1IndiaUnity/Packages/**', 'F1IndiaUnity/ProjectSettings/**') }}
+          restore-keys: |
+            Library-WebGL-
+
+      - name: Build Unity WebGL
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: F1IndiaUnity
+          targetPlatform: WebGL
+          unityVersion: 6000.7.1f1
+          buildName: F1India
+          buildsPath: builds
+
+      - name: Copy vercel.json into build output
+        run: cp vercel.json builds/WebGL/F1India/vercel.json
+
+      - name: Deploy to Vercel
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          npm install --global vercel@latest
+          vercel --prod --yes --token="$VERCEL_TOKEN" builds/WebGL/F1India
