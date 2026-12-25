@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using F1India.Core;
+using F1India.Hazards;
 using F1India.Rendering;
 using F1India.Vehicle;
 using UnityEngine;
@@ -38,6 +39,7 @@ namespace F1India.Track
             public int Direction; // +1 toward Hyderabad, -1 toward Zaheerabad
             public float LateralOffset;
             public string Kind;
+            public CrashableVehicle Crashable;
         }
 
         private readonly List<TrafficAgent> _agents = new();
@@ -69,6 +71,7 @@ namespace F1India.Track
             foreach (var ag in _agents)
             {
                 if (ag.Root == null) continue;
+                if (ag.Crashable != null && ag.Crashable.IsCrashed) continue;
                 if ((ag.Root.position - cp).sqrMagnitude <= 45f * 45f)
                 {
                     _honkCooldown = 2.5f;
@@ -92,6 +95,22 @@ namespace F1India.Track
             {
                 TrafficAgent ag = _agents[i];
                 if (ag.Root == null) continue;
+
+                if (ag.Crashable != null && ag.Crashable.IsCrashed)
+                {
+                    if (ag.Crashable.ReadyToRecycle)
+                    {
+                        ag.Crashable.ResetFromCrash();
+                        ag.Distance += 140f * ag.Direction;
+                        if (ag.Distance > _totalLen - 30f) ag.Distance = 30f;
+                        else if (ag.Distance < 30f) ag.Distance = _totalLen - 30f;
+                        _agents[i] = ag;
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                }
 
                 // Gentle slow-down if F1 car is right in front of vehicle
                 float targetSpeed = ag.BaseSpeed;
@@ -172,6 +191,21 @@ namespace F1India.Track
                 };
                 go.transform.SetParent(root, false);
 
+                Vector3 colCenter = kind switch
+                {
+                    "Auto" => new Vector3(0f, 0.92f, 0f),
+                    "Truck" => new Vector3(0f, 1.65f, 0f),
+                    _ => new Vector3(0f, 0.78f, 0f)
+                };
+                Vector3 colSize = kind switch
+                {
+                    "Auto" => new Vector3(1.40f, 1.78f, 2.55f),
+                    "Truck" => new Vector3(2.48f, 3.20f, 8.25f),
+                    _ => new Vector3(1.80f, 1.48f, 3.92f)
+                };
+                var cv = go.AddComponent<CrashableVehicle>();
+                cv.Configure(kind, 6.5f, colCenter, colSize, forceColliderBounds: true);
+
                 _agents.Add(new TrafficAgent
                 {
                     Root = go.transform,
@@ -180,7 +214,8 @@ namespace F1India.Track
                     BaseSpeed = baseSpd,
                     Direction = dir,
                     LateralOffset = lat,
-                    Kind = kind
+                    Kind = kind,
+                    Crashable = cv
                 });
             }
         }

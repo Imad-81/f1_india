@@ -40,6 +40,7 @@ namespace F1India.Hazards
             public float CurrentSpeed;
             public float Length;
             public bool NearMissTriggered;
+            public CrashableVehicle Crashable;
         }
 
         private readonly List<Agent> _agents = new List<Agent>();
@@ -69,6 +70,7 @@ namespace F1India.Hazards
                 for (int i = 0; i < _agents.Count; i++)
                 {
                     if (_agents[i].Go == null || !_agents[i].Go.activeSelf) continue;
+                    if (_agents[i].Crashable != null && _agents[i].Crashable.IsCrashed) continue;
                     var cell = CityGen.WorldToChunk(_agents[i].Go.transform.position);
                     if (CityGen.GetCellMask(cell.x, cell.y) == 0) bad++;
                 }
@@ -100,6 +102,29 @@ namespace F1India.Hazards
                 var (pf, kind, speed, len) = PickWeighted(prefabs, i);
                 var go = Instantiate(pf, _poolRoot);
                 go.name = $"Traffic_{kind}_{i}";
+                go.isStatic = false;
+                var cv = go.GetComponent<CrashableVehicle>();
+                if (cv == null) cv = go.AddComponent<CrashableVehicle>();
+                var bc = go.GetComponent<BoxCollider>();
+                Vector3 cCenter = Vector3.zero;
+                Vector3 cSize = new Vector3(1.8f, 1.5f, len);
+                if (bc != null)
+                {
+                    cCenter = bc.center;
+                    cSize = bc.size;
+                }
+                else
+                {
+                    var mrs = go.GetComponentsInChildren<MeshRenderer>();
+                    if (mrs.Length > 0)
+                    {
+                        var bnds = mrs[0].bounds;
+                        for (int m = 1; m < mrs.Length; m++) bnds.Encapsulate(mrs[m].bounds);
+                        cCenter = go.transform.InverseTransformPoint(bnds.center);
+                        cSize = bnds.size;
+                    }
+                }
+                cv.Configure(kind, 6.5f, cCenter, cSize, forceColliderBounds: false);
                 go.SetActive(false);
                 _agents.Add(new Agent
                 {
@@ -109,6 +134,7 @@ namespace F1India.Hazards
                     CurrentSpeed = speed,
                     Length = len,
                     LaneSlot = (kind == "Bus" || kind == "Truck") ? 1 : (i % 2),
+                    Crashable = cv,
                 });
             }
         }
@@ -167,6 +193,7 @@ namespace F1India.Hazards
             {
                 var ag = _agents[i];
                 if (!ag.Go.activeSelf) continue;
+                if (ag.Crashable != null && ag.Crashable.IsCrashed) continue;
                 if ((ag.Go.transform.position - cp).sqrMagnitude < 45f * 45f)
                 {
                     _hornToastCooldown = 2.5f;
@@ -199,7 +226,22 @@ namespace F1India.Hazards
                 var ag = _agents[i];
                 if (!inCity)
                 {
-                    if (ag.Go.activeSelf) ag.Go.SetActive(false);
+                    if (ag.Go.activeSelf)
+                    {
+                        ag.Crashable?.ResetFromCrash();
+                        ag.Go.SetActive(false);
+                    }
+                    continue;
+                }
+
+                if (ag.Crashable != null && ag.Crashable.IsCrashed)
+                {
+                    if (ag.Crashable.ReadyToRecycle || Vector3.Distance(ag.Go.transform.position, carPos) > DespawnDistance)
+                    {
+                        ag.Crashable.ResetFromCrash();
+                        RespawnOnRoadCell(ref ag, carPos, carFwd, i);
+                        _agents[i] = ag;
+                    }
                     continue;
                 }
 
@@ -430,6 +472,7 @@ namespace F1India.Hazards
                 ag.T = t;
                 ag.CurrentSpeed = ag.BaseSpeed;
                 ag.NearMissTriggered = false;
+                ag.Crashable?.ResetFromCrash();
                 ag.Go.transform.position = pos;
                 if (look.sqrMagnitude > 0.001f)
                     ag.Go.transform.rotation = Quaternion.LookRotation(look.normalized, Vector3.up);

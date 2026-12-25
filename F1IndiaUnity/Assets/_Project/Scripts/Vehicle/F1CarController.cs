@@ -99,6 +99,7 @@ namespace F1India.Vehicle
 
         public event Action OnHornPressed;
         public event Action<float> OnImpact;
+        public event Action<float, Vector3> OnVehicleCrash;
         public event Action<int> OnGearShifted;
         public event Action<int> OnDriftBoost;
         public event Action<string, string> OnToastEvent;
@@ -113,6 +114,10 @@ namespace F1India.Vehicle
         private float _hornCooldown;
         private float _overspeedToastCooldown;
         private float _treeToastCooldown;
+        private float _vehicleCrashToastCooldown;
+        private Vector3 _prevVelocity;
+        private float _crashWobbleTimer;
+        private float _crashWobbleDir;
         private bool _ampToastShown;
         private bool _hwyToastShown;
         private bool _chassisTouching;
@@ -200,6 +205,8 @@ namespace F1India.Vehicle
             if (_hornCooldown > 0f) _hornCooldown -= Time.deltaTime;
             if (_overspeedToastCooldown > 0f) _overspeedToastCooldown -= Time.deltaTime;
             if (_treeToastCooldown > 0f) _treeToastCooldown -= Time.deltaTime;
+            if (_vehicleCrashToastCooldown > 0f) _vehicleCrashToastCooldown -= Time.deltaTime;
+            if (_crashWobbleTimer > 0f) _crashWobbleTimer -= Time.deltaTime;
             if (DriftBoostTimer > 0f) DriftBoostTimer -= Time.deltaTime;
 
             ReadInput();
@@ -283,6 +290,8 @@ namespace F1India.Vehicle
             float steerCurved = Mathf.Sign(SteerInput) * Mathf.Pow(Mathf.Abs(SteerInput), 1.35f);
             float targetSteer = steerCurved * Mathf.Lerp(MaxSteerAngleLow, MaxSteerAngleHigh, speedFactor);
             _currentSteerAngle = Mathf.Lerp(_currentSteerAngle, targetSteer, dt * SteerResponse);
+            if (_crashWobbleTimer > 0f)
+                _currentSteerAngle += Mathf.Sin(_crashWobbleTimer * 34f) * (_crashWobbleTimer / 0.35f) * 6.5f * _crashWobbleDir;
 
             float maxSpeedMs = ((IsDrsActive || DriftBoostTimer > 0f) ? DrsTopSpeedKmh : TopSpeedKmh) / 3.6f;
             float surfaceGrip = CurrentSurface switch
@@ -529,6 +538,7 @@ namespace F1India.Vehicle
             }
 
             _wasGrounded = IsGrounded;
+            _prevVelocity = _rb.linearVelocity;
         }
 
         private void ApplyAntiRollPair(ref WheelRig left, ref WheelRig right, Vector3 up)
@@ -699,6 +709,84 @@ namespace F1India.Vehicle
         private void OnCollisionEnter(Collision collision)
         {
             _chassisTouching = true;
+
+            var crashable = collision.collider != null
+                ? collision.collider.GetComponentInParent<F1India.Hazards.CrashableVehicle>()
+                : null;
+            if (crashable != null)
+            {
+                Vector3 v1 = _prevVelocity.sqrMagnitude > 0.5f ? _prevVelocity : _rb.linearVelocity;
+                Vector3 v2 = crashable.GetPreImpactVelocity();
+                Vector3 relVel = v1 - v2;
+                float impactSpeed = Mathf.Max(relVel.magnitude, collision.relativeVelocity.magnitude);
+                Vector3 hitPt = collision.contactCount > 0 ? collision.GetContact(0).point : crashable.transform.position;
+                Vector3 contactN = collision.contactCount > 0 ? collision.GetContact(0).normal : (transform.position - crashable.transform.position).normalized;
+
+                Vector3 toTarget = crashable.transform.position - transform.position;
+                toTarget.y = 0f;
+                Vector3 negN = -contactN;
+                negN.y = 0f;
+                Vector3 impactDir = (toTarget.sqrMagnitude > 0.01f ? toTarget.normalized * 0.6f : transform.forward * 0.6f)
+                                  + (negN.sqrMagnitude > 0.01f ? negN.normalized * 0.4f : Vector3.zero);
+                if (impactDir.sqrMagnitude < 0.001f) impactDir = transform.forward;
+                impactDir.Normalize();
+
+                if (impactSpeed > 2.8f)
+                {
+                    float m1 = Mathf.Max(100f, _rb.mass);
+                    float m2 = Mathf.Max(100f, crashable.Mass);
+                    const float e = 0.28f;
+                    float vn = Mathf.Max(Vector3.Dot(relVel, impactDir), impactSpeed * 0.48f);
+                    float j = (1f + e) * vn / (1f / m1 + 1f / m2);
+
+                    // Transfer true mass-ratio momentum to the OTHER vehicle
+                    Vector3 dvOther = impactDir * (j / m2) + relVel * 0.16f;
+                    crashable.TriggerCrash(hitPt, impactDir, dvOther, impactSpeed, isPlayerHit: true);
+
+                    // Override PhysX's harsh infinite-mass wall rebound with true mass-ratio reaction on PLAYER
+                    float massRatio = Mathf.Clamp(m2 / (m1 + m2), 0.15f, 0.90f);
+                    Vector3 dvPlayer = -impactDir * (j / m1);
+                    Vector3 newPlayerVel = v1 + dvPlayer;
+                    float scrapeDrag = Mathf.Lerp(0.94f, 0.86f, massRatio);
+                    newPlayerVel.x *= scrapeDrag;
+                    newPlayerVel.z *= scrapeDrag;
+                    newPlayerVel.y = Mathf.Clamp(newPlayerVel.y, -2.5f, 2.5f);
+                    _rb.linearVelocity = newPlayerVel;
+                    _prevVelocity = newPlayerVel;
+
+                    float sideSign = Mathf.Sign(Vector3.Dot(transform.right, hitPt - transform.position));
+                    if (Mathf.Abs(sideSign) < 0.01f) sideSign = 1f;
+                    _rb.angularVelocity = new Vector3(
+                        _rb.angularVelocity.x * 0.35f,
+                        -sideSign * impactSpeed * 0.065f * massRatio,
+                        _rb.angularVelocity.z * 0.35f);
+
+                    _crashWobbleTimer = 0.22f + 0.20f * massRatio;
+                    _crashWobbleDir = sideSign;
+
+                    float strength = Mathf.Clamp01((impactSpeed - 3f) / 24f);
+                    OnImpact?.Invoke(strength);
+                    OnVehicleCrash?.Invoke(strength, hitPt);
+                    ImpulseSource?.GenerateImpulse((-impactDir + Vector3.down * 0.25f).normalized * (0.40f + strength * 0.95f * (0.5f + massRatio)));
+
+                    if (impactSpeed > 7.5f && _vehicleCrashToastCooldown <= 0f)
+                    {
+                        _vehicleCrashToastCooldown = 2.4f;
+                        (string msg, string tag) = crashable.VehicleKind switch
+                        {
+                            "Scooter" => ("SCOOTER SENT FLYING!", "CRASH"),
+                            "Auto" => ("AUTO-RICKSHAW FLIPPED!", "TAKEDOWN"),
+                            "ParkedCar" => ("PARKING LOT BOWLING!", "WRECK"),
+                            "Bus" => ("TSRTC BUS ALWAYS WINS!", "HEAVY HIT"),
+                            "Truck" => ("HORN OK PLEASE? TOO LATE!", "LORRY CRASH"),
+                            _ => ("TRAFFIC TAKEDOWN!", "CRASH")
+                        };
+                        OnToastEvent?.Invoke(msg, tag);
+                    }
+                }
+                return;
+            }
+
             float mag = collision.relativeVelocity.magnitude;
             Vector3 normal = collision.contactCount > 0 ? collision.GetContact(0).normal : Vector3.up;
             bool isHorizontal = Mathf.Abs(normal.y) < 0.55f;

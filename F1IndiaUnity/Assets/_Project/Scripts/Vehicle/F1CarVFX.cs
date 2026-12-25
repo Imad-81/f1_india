@@ -17,6 +17,7 @@ namespace F1India.Vehicle
         private ParticleSystem _dustL, _dustR;
         private ParticleSystem _sparks;
         private ParticleSystem _drsTrail;
+        private ParticleSystem _crashSteam;
         private TrailRenderer _skidL, _skidR;
         private Material _volSmokeMat;
         private Material _volDustMat;
@@ -54,8 +55,9 @@ namespace F1India.Vehicle
             _dustL = MakeVolumetricSystem("VFX_DustL", new Vector3(-0.92f, 0.26f, -1.78f), WoxsenPalette.DustOchre, 0.85f, 1.40f, 1.0f, 1.5f, 1.8f, _volDustMat, 180);
             _dustR = MakeVolumetricSystem("VFX_DustR", new Vector3( 0.92f, 0.26f, -1.78f), WoxsenPalette.DustOchre, 0.85f, 1.40f, 1.0f, 1.5f, 1.8f, _volDustMat, 180);
 
-            _sparks   = MakeSoftSystem("VFX_Sparks",   new Vector3(0.00f, 0.16f, -1.95f), WoxsenPalette.SparkGold, 0.13f, 0.30f, 3.8f);
-            _drsTrail = MakeSoftSystem("VFX_DrsFlame", new Vector3(0.00f, 0.40f, -2.22f), WoxsenPalette.DrsFlame,  0.26f, 0.18f, 1.2f);
+            _sparks     = MakeSoftSystem("VFX_Sparks",   new Vector3(0.00f, 0.16f, -1.95f), WoxsenPalette.SparkGold, 0.13f, 0.30f, 3.8f);
+            _drsTrail   = MakeSoftSystem("VFX_DrsFlame", new Vector3(0.00f, 0.40f, -2.22f), WoxsenPalette.DrsFlame,  0.26f, 0.18f, 1.2f);
+            _crashSteam = MakeVolumetricSystem("VFX_CrashSteam", new Vector3(0.00f, 0.45f, 1.75f), WoxsenPalette.SkidSmoke, 0.65f, 1.15f, 0.9f, 1.5f, 1.3f, _volSmokeMat, 64);
 
             // Live rear tire rubber skid trails on asphalt
             _skidL = MakeSkidTrail("SkidTrail_RL", new Vector3(-0.90f, 0.08f, -1.55f));
@@ -88,6 +90,7 @@ namespace F1India.Vehicle
             }
 
             _car.OnImpact += EmitSparks;
+            _car.OnVehicleCrash += OnVehicleCrash;
             _car.OnDriftBoost += OnDriftBoost;
         }
 
@@ -96,6 +99,7 @@ namespace F1India.Vehicle
             if (_car != null)
             {
                 _car.OnImpact -= EmitSparks;
+                _car.OnVehicleCrash -= OnVehicleCrash;
                 _car.OnDriftBoost -= OnDriftBoost;
             }
             if (_brakeDiscMat != null)
@@ -191,6 +195,19 @@ namespace F1India.Vehicle
         private void EmitSparks(float strength)
         {
             if (_sparks != null) _sparks.Emit(Mathf.RoundToInt(10 + strength * 22));
+        }
+
+        private void OnVehicleCrash(float strength, Vector3 hitPoint)
+        {
+            if (_sparks != null)
+            {
+                Vector3 prevPos = _sparks.transform.localPosition;
+                _sparks.transform.position = hitPoint;
+                _sparks.Emit(Mathf.RoundToInt(22 + strength * 35));
+                _sparks.transform.localPosition = prevPos;
+            }
+            if (_crashSteam != null && strength > 0.35f)
+                _crashSteam.Emit(Mathf.RoundToInt(10 + strength * 16));
         }
 
         private static void SetEmission(ParticleSystem ps, float rate)

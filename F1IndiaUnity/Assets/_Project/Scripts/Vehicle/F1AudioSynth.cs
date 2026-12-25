@@ -25,6 +25,7 @@ namespace F1India.Vehicle
         private AudioSource _sfxSrc;
         private AudioClip _hornClip;
         private AudioClip _impactClip;
+        private AudioClip _crashCrunchClip;
         private AudioClip _shiftPopClip;
         private AudioClip _boostWhooshClip;
         private float _shiftBlip;
@@ -66,11 +67,13 @@ namespace F1India.Vehicle
             _sfxSrc = CreateSource("Audio_SFX", false);
             _hornClip = BuildIndianHornClip();
             _impactClip = BuildImpactClip();
+            _crashCrunchClip = BuildCrashCrunchClip();
             _shiftPopClip = BuildShiftPopClip();
             _boostWhooshClip = BuildBoostWhooshClip();
 
             _car.OnHornPressed += PlayHorn;
             _car.OnImpact += PlayImpact;
+            _car.OnVehicleCrash += OnVehicleCrash;
             _car.OnGearShifted += OnGearShift;
             _car.OnDriftBoost += OnDriftBoost;
         }
@@ -93,6 +96,7 @@ namespace F1India.Vehicle
             if (_car == null) return;
             _car.OnHornPressed -= PlayHorn;
             _car.OnImpact -= PlayImpact;
+            _car.OnVehicleCrash -= OnVehicleCrash;
             _car.OnGearShifted -= OnGearShift;
             _car.OnDriftBoost -= OnDriftBoost;
         }
@@ -169,6 +173,15 @@ namespace F1India.Vehicle
         {
             if (_sfxSrc != null && _impactClip != null)
                 _sfxSrc.PlayOneShot(_impactClip, Mathf.Clamp(0.25f + intensity * 0.75f, 0.2f, 1f) * SfxGain * MasterGain);
+        }
+
+        private void OnVehicleCrash(float intensity, Vector3 hitPos)
+        {
+            if (_sfxSrc != null && _crashCrunchClip != null)
+            {
+                _sfxSrc.pitch = UnityEngine.Random.Range(0.88f, 1.14f);
+                _sfxSrc.PlayOneShot(_crashCrunchClip, Mathf.Clamp(0.45f + intensity * 0.55f, 0.35f, 1f) * SfxGain * MasterGain);
+            }
         }
 
         private AudioSource CreateSource(string name, bool loop)
@@ -327,6 +340,43 @@ namespace F1India.Vehicle
             }
             ApplyFade(data, 120);
             var clip = AudioClip.Create("F1_Impact", samples, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip BuildCrashCrunchClip()
+        {
+            int samples = Mathf.RoundToInt(0.38f * SampleRate);
+            float[] data = new float[samples];
+            var rng = new System.Random(777);
+            float hpPrev = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / SampleRate;
+                float envLow = Mathf.Exp(-t * 14f);
+                float envMetal = Mathf.Exp(-t * 9.5f);
+                float envGlass = Mathf.Exp(-t * 16f) * Mathf.Clamp01((t - 0.015f) * 120f);
+
+                // Low chassis crunch thud (95Hz -> 32Hz)
+                float fLow = Mathf.Lerp(95f, 32f, Mathf.Clamp01(t / 0.22f));
+                float thud = Mathf.Sin(t * fLow * Mathf.PI * 2f) * envLow * 0.62f;
+
+                // Inharmonic crumpled sheet-metal ring (310Hz + 580Hz + 890Hz)
+                float metal = (Mathf.Sin(t * 310f * Mathf.PI * 2f) * 0.28f
+                             + Mathf.Sin(t * 580f * Mathf.PI * 2f) * 0.22f
+                             + Mathf.Sin(t * 890f * Mathf.PI * 2f) * 0.14f) * envMetal;
+
+                // High-frequency glass / debris shatter bursts
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                float hp = white - hpPrev * 0.85f;
+                hpPrev = white;
+                float tinkle = (Mathf.Sin(t * 3400f * Mathf.PI * 2f) * 0.2f + 0.8f);
+                float shatter = hp * tinkle * envGlass * 0.48f;
+
+                data[i] = (float)Math.Tanh((thud + metal + shatter) * 1.45) * 0.82f;
+            }
+            ApplyFade(data, 160);
+            var clip = AudioClip.Create("F1_CrashCrunch", samples, 1, SampleRate, false);
             clip.SetData(data, 0);
             return clip;
         }

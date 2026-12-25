@@ -2013,7 +2013,7 @@ public static class BuildWoxsenCampus
             string name = Path.GetFileNameWithoutExtension(fbxPath);
             var root = (GameObject)PrefabUtility.InstantiatePrefab(modelAsset);
             root.name = name;
-            root.isStatic = true;
+            root.isStatic = !name.Contains("Traffic_");
 
             // Enforce remapped materials + fit clean BoxCollider for future city collisions
             var bounds = new Bounds(Vector3.zero, Vector3.zero);
@@ -3982,6 +3982,23 @@ public static class BuildWoxsenCampus
             Box($"WL_{z}", new Vector3(-0.82f, 0.30f, z), new Vector3(0.24f, 0.60f, 0.60f), _mats["Mat_SteelCharcoal"]);
             Box($"WR_{z}", new Vector3( 0.82f, 0.30f, z), new Vector3(0.24f, 0.60f, 0.60f), _mats["Mat_SteelCharcoal"]);
         }
+
+        var bc = root.AddComponent<BoxCollider>();
+        bc.center = new Vector3(0f, 0.72f, 0f);
+        bc.size = new Vector3(1.78f, 1.38f, 3.92f);
+
+        var rb = root.AddComponent<Rigidbody>();
+        rb.mass = 1150f;
+        rb.isKinematic = true;
+        rb.useGravity = false;
+        rb.linearDamping = 0.35f;
+        rb.angularDamping = 0.65f;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+
+        var cv = root.AddComponent<F1India.Hazards.CrashableVehicle>();
+        cv.VehicleKind = "ParkedCar";
+        cv.Mass = 1150f;
+        cv.AutoRecycleDelay = 0f;
     }
 
     private static int BuildGrassTuftsChunk(Transform propsParent)
