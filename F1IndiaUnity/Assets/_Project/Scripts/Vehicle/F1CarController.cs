@@ -43,29 +43,30 @@ namespace F1India.Vehicle
         public Transform DrsFlap;
 
         [Header("Suspension")]
-        public float RestLength = 0.42f;
-        public float SpringStiffness = 38000f;
-        public float DamperStrength = 4400f;
+        public float RestLength = 0.48f;
+        public float SpringStiffness = 34000f;
+        public float DamperStrength = 4800f;
         public float MaxSuspensionForce = 26000f;
+        public float AntiRollStiffness = 6500f;
 
         [Header("Drivetrain & Speed")]
-        public float EngineForce = 18500f;
-        public float BrakeForce = 26000f;
-        public float ReverseForce = 10500f;
-        public float TopSpeedKmh = 278f;
-        public float DrsTopSpeedKmh = 338f;
+        public float EngineForce = 13200f;
+        public float BrakeForce = 22000f;
+        public float ReverseForce = 9500f;
+        public float TopSpeedKmh = 185f;
+        public float DrsTopSpeedKmh = 225f;
         public float DrsForceMultiplier = 1.28f;
-        public float DownforceCoeff = 3.2f;
+        public float DownforceCoeff = 2.8f;
 
         [Header("Steering & Grip")]
-        public float MaxSteerAngleLow = 31f;
-        public float MaxSteerAngleHigh = 9f;
-        public float SteerResponse = 9.5f;
-        public float FrontLateralGrip = 11.5f;
+        public float MaxSteerAngleLow = 34f;
+        public float MaxSteerAngleHigh = 12f;
+        public float SteerResponse = 10.5f;
+        public float FrontLateralGrip = 11.8f;
         public float RearLateralGrip = 12.2f;
-        public float DriftRearGripFactor = 0.36f;
+        public float DriftRearGripFactor = 0.40f;
         public float OffroadGripFactor = 0.72f;
-        public float GrassGripFactor = 0.62f;
+        public float GrassGripFactor = 0.64f;
 
         [Header("Juice & Effects")]
         public float MaxBodyRollDeg = 2.6f;
@@ -91,11 +92,15 @@ namespace F1India.Vehicle
         public bool BrakeInput { get; private set; }
         public bool HandbrakeInput { get; private set; }
         public bool DrsInput { get; private set; }
+        public float DriftCharge { get; private set; }
+        public int DriftDirection { get; private set; }
+        public float DriftBoostTimer { get; private set; }
         public string CurrentZone { get; private set; } = "ENTRANCE PARKWAY";
 
         public event Action OnHornPressed;
         public event Action<float> OnImpact;
         public event Action<int> OnGearShifted;
+        public event Action<int> OnDriftBoost;
         public event Action<string, string> OnToastEvent;
 
         private Rigidbody _rb;
@@ -107,8 +112,12 @@ namespace F1India.Vehicle
         private bool _wasGrounded = true;
         private float _hornCooldown;
         private float _overspeedToastCooldown;
+        private float _treeToastCooldown;
         private bool _ampToastShown;
         private bool _hwyToastShown;
+        private bool _chassisTouching;
+        private float _stuckTimer;
+        private bool _arcadeDriftActive;
 
         // Synthetic input override (for automated Play-Mode verification)
         private bool _useSynthetic;
@@ -118,7 +127,7 @@ namespace F1India.Vehicle
         private bool _synHandbrake;
         private bool _synDrs;
 
-        private static readonly float[] GearMaxKmh = { 0f, 62f, 102f, 144f, 186f, 224f, 260f, 298f, 342f };
+        private static readonly float[] GearMaxKmh = { 0f, 40f, 68f, 96f, 124f, 152f, 178f, 204f, 232f };
 
         private void Awake()
         {
@@ -190,6 +199,8 @@ namespace F1India.Vehicle
         {
             if (_hornCooldown > 0f) _hornCooldown -= Time.deltaTime;
             if (_overspeedToastCooldown > 0f) _overspeedToastCooldown -= Time.deltaTime;
+            if (_treeToastCooldown > 0f) _treeToastCooldown -= Time.deltaTime;
+            if (DriftBoostTimer > 0f) DriftBoostTimer -= Time.deltaTime;
 
             ReadInput();
             UpdateGearAndRpm();
@@ -267,11 +278,13 @@ namespace F1India.Vehicle
             ForwardSpeedMs = Vector3.Dot(_rb.linearVelocity, fwd);
             SpeedMs = _rb.linearVelocity.magnitude;
 
-            float speedFactor = Mathf.Clamp01(SpeedKmh / 280f);
-            float targetSteer = SteerInput * Mathf.Lerp(MaxSteerAngleLow, MaxSteerAngleHigh, speedFactor);
+            float speedFactor = Mathf.Clamp01(SpeedKmh / 195f);
+            // Non-linear steering curve: calm straight-line center, nimble lock in tight corners
+            float steerCurved = Mathf.Sign(SteerInput) * Mathf.Pow(Mathf.Abs(SteerInput), 1.35f);
+            float targetSteer = steerCurved * Mathf.Lerp(MaxSteerAngleLow, MaxSteerAngleHigh, speedFactor);
             _currentSteerAngle = Mathf.Lerp(_currentSteerAngle, targetSteer, dt * SteerResponse);
 
-            float maxSpeedMs = (IsDrsActive ? DrsTopSpeedKmh : TopSpeedKmh) / 3.6f;
+            float maxSpeedMs = ((IsDrsActive || DriftBoostTimer > 0f) ? DrsTopSpeedKmh : TopSpeedKmh) / 3.6f;
             float surfaceGrip = CurrentSurface switch
             {
                 DriveSurface.Offroad => OffroadGripFactor,
@@ -284,6 +297,8 @@ namespace F1India.Vehicle
             float maxSlip = 0f;
             int asphaltHits = 0, offroadHits = 0, grassHits = 0;
 
+            float sphereRadius = 0.16f;
+            float castLift = 0.12f;
             float rayLen = RestLength + 0.40f;
 
             for (int i = 0; i < Wheels.Length; i++)
@@ -296,17 +311,30 @@ namespace F1India.Vehicle
                 Vector3 wheelFwd = w.IsFront ? (Quaternion.AngleAxis(_currentSteerAngle, up) * fwd) : fwd;
                 Vector3 wheelRight = Vector3.Cross(up, wheelFwd).normalized;
 
-                if (Physics.Raycast(origin, -up, out RaycastHit hit, RestLength + radius, ~0, QueryTriggerInteraction.Ignore))
-                {
-                    if (hit.collider.transform.IsChildOf(transform))
-                    {
-                        w.Grounded = false;
-                        w.Compression = 0f;
-                        continue;
-                    }
+                // Tire-width SphereCast (ignoring self colliders!) glides smoothly over bumps & speed breakers
+                var hits = Physics.SphereCastAll(
+                    origin + up * castLift, sphereRadius, -up,
+                    RestLength + radius + castLift, ~0, QueryTriggerInteraction.Ignore);
 
+                bool foundHit = false;
+                RaycastHit hit = default;
+                float bestDist = float.MaxValue;
+                for (int hi = 0; hi < hits.Length; hi++)
+                {
+                    if (hits[hi].collider.transform.IsChildOf(transform)) continue;
+                    if (hits[hi].distance > 0.0001f && hits[hi].distance < bestDist)
+                    {
+                        bestDist = hits[hi].distance;
+                        hit = hits[hi];
+                        foundHit = true;
+                    }
+                }
+
+                if (foundHit)
+                {
+                    float effDist = Mathf.Max(0.02f, hit.distance - castLift + sphereRadius * 0.18f);
                     w.Grounded = true;
-                    w.LastHitDist = hit.distance;
+                    w.LastHitDist = effDist;
                     groundedCount++;
 
                     w.Surface = DetectSurface(hit.collider.gameObject.name, hit.point);
@@ -314,62 +342,68 @@ namespace F1India.Vehicle
                     else if (w.Surface == DriveSurface.Offroad) offroadHits++;
                     else grassHits++;
 
-                    float currentLen = Mathf.Max(0.02f, hit.distance - radius);
+                    float currentLen = Mathf.Max(0.02f, effDist - radius);
                     float compression = Mathf.Clamp01((RestLength - currentLen) / RestLength);
                     w.Compression = compression;
                     compSum += compression;
 
-                    // Spring + damper along hit normal / car up
+                    // Spring + damper along car up
                     Vector3 pointVel = _rb.GetPointVelocity(origin);
                     float springVel = Vector3.Dot(pointVel, up);
                     float springForce = compression * SpringStiffness - springVel * DamperStrength;
                     springForce = Mathf.Clamp(springForce, -6000f, MaxSuspensionForce);
                     _rb.AddForceAtPosition(up * springForce, origin);
 
-                    // Lateral friction (Pacejka-inspired clamped tire grip)
+                    // Saturating Pacejka-style lateral grip applied higher on chassis to prevent sideways tipping!
                     float latVel = Vector3.Dot(pointVel, wheelRight);
                     float slipRatio = Mathf.Clamp01(Mathf.Abs(latVel) / Mathf.Max(3.5f, SpeedMs + 1f));
                     if (slipRatio > maxSlip) maxSlip = slipRatio;
 
                     float grip = w.IsFront ? FrontLateralGrip : RearLateralGrip;
-                    if (!w.IsFront && HandbrakeInput) grip *= DriftRearGripFactor;
+                    if (!w.IsFront && (HandbrakeInput || _arcadeDriftActive)) grip *= DriftRearGripFactor;
                     grip *= surfaceGrip;
 
-                    float latAccel = -latVel * grip;
+                    float satLat = (float)Math.Tanh(latVel / 4.2f) * 4.2f;
+                    float latAccel = -Mathf.Lerp(latVel, satLat, 0.55f) * grip;
                     Vector3 latForce = wheelRight * (latAccel * (_rb.mass / Wheels.Length));
-                    _rb.AddForceAtPosition(latForce, hit.point);
+                    Vector3 latApplyPos = Vector3.Lerp(hit.point, origin, 0.55f);
+                    _rb.AddForceAtPosition(latForce, latApplyPos);
 
-                    // Drive / Brake / Reverse longitudinal force (rear-biased 70/30 for crisp F1 launch)
+                    // Drive / Brake / Reverse longitudinal force with progressive launch & ABS modulation
                     float driveShare = w.IsFront ? 0.16f : 0.34f;
                     float force = 0f;
 
-                    if (HandbrakeInput && !w.IsFront)
+                    if (HandbrakeInput && !w.IsFront && !_arcadeDriftActive)
                     {
-                        force = -Mathf.Sign(ForwardSpeedMs) * BrakeForce * 0.42f * Mathf.Clamp01(Mathf.Abs(ForwardSpeedMs) / 2f);
+                        force = -Mathf.Sign(ForwardSpeedMs) * BrakeForce * 0.25f * Mathf.Clamp01(Mathf.Abs(ForwardSpeedMs) / 2f);
                     }
-                    else if (ThrottleInput > 0.05f)
+                    else if (ThrottleInput > 0.05f || _arcadeDriftActive)
                     {
+                        float thr = _arcadeDriftActive ? Mathf.Max(ThrottleInput, 0.85f) : ThrottleInput;
                         if (ForwardSpeedMs < maxSpeedMs)
                         {
-                            float falloff = Mathf.Clamp01(1f - Mathf.Pow(Mathf.Max(0f, ForwardSpeedMs) / maxSpeedMs, 2.2f));
-                            float mult = IsDrsActive ? DrsForceMultiplier : 1f;
-                            force = ThrottleInput * EngineForce * driveShare * mult * (0.35f + 0.65f * falloff);
+                            float falloff = Mathf.Clamp01(1f - Mathf.Pow(Mathf.Max(0f, ForwardSpeedMs) / maxSpeedMs, 2.0f));
+                            float mult = (IsDrsActive || DriftBoostTimer > 0f) ? DrsForceMultiplier : 1f;
+                            float lowRamp = 0.65f + 0.35f * Mathf.Clamp01(SpeedKmh / 24f);
+                            force = thr * EngineForce * driveShare * mult * lowRamp * (0.38f + 0.62f * falloff);
                         }
                     }
                     else if (ThrottleInput < -0.05f)
                     {
                         if (ForwardSpeedMs > 1.5f)
-                            force = -BrakeForce * driveShare;
-                        else if (ForwardSpeedMs > -22f)
+                        {
+                            float absMod = Mathf.Lerp(1.0f, 0.86f, slipRatio);
+                            force = -BrakeForce * driveShare * absMod;
+                        }
+                        else if (ForwardSpeedMs > -18f)
                             force = ThrottleInput * ReverseForce * driveShare;
                     }
                     else
                     {
-                        // Natural engine braking & rolling resistance
-                        force = -ForwardSpeedMs * (CurrentSurface == DriveSurface.Asphalt ? 65f : 140f);
+                        force = -ForwardSpeedMs * (CurrentSurface == DriveSurface.Asphalt ? 60f : 130f);
                     }
 
-                    _rb.AddForceAtPosition(wheelFwd * force, hit.point);
+                    _rb.AddForceAtPosition(wheelFwd * force, Vector3.Lerp(hit.point, origin, 0.35f));
                 }
                 else
                 {
@@ -379,10 +413,80 @@ namespace F1India.Vehicle
                 }
             }
 
+            // Left-right Anti-Roll Bars keep chassis flat & poised over bumps and kerbs
+            if (Wheels.Length >= 4)
+            {
+                ApplyAntiRollPair(ref Wheels[0], ref Wheels[1], up);
+                ApplyAntiRollPair(ref Wheels[2], ref Wheels[3], up);
+            }
+
             GroundedWheelCount = groundedCount;
             IsGrounded = groundedCount > 0;
             LateralSlipRatio = maxSlip;
-            IsDrifting = IsGrounded && ((HandbrakeInput && SpeedKmh > 25f) || (maxSlip > 0.34f && SpeedKmh > 40f));
+
+            // --- EXTREMELY FUN ARCADE DRIFT STATE MACHINE (Self-Stabilizing + Mini-Turbo Boost!) ---
+            if (IsGrounded && SpeedKmh > 42f && HandbrakeInput)
+            {
+                if (!_arcadeDriftActive && Mathf.Abs(SteerInput) > 0.18f)
+                {
+                    _arcadeDriftActive = true;
+                    DriftDirection = SteerInput > 0f ? 1 : -1;
+                }
+            }
+            else if (_arcadeDriftActive && (!HandbrakeInput || SpeedKmh < 24f || !IsGrounded))
+            {
+                // Release mini-turbo drift boost!
+                if (DriftCharge >= 0.45f)
+                {
+                    int tier = DriftCharge >= 0.85f ? 2 : 1;
+                    DriftBoostTimer = tier == 2 ? 1.4f : 0.9f;
+                    float boostMs = tier == 2 ? 8.0f : 5.2f;
+                    ApplyBoost(boostMs, tier == 2 ? "TOKYO DRIFT BOOST!!" : "DRIFT BOOST!");
+                    OnDriftBoost?.Invoke(tier);
+                }
+                _arcadeDriftActive = false;
+                DriftDirection = 0;
+                DriftCharge = 0f;
+            }
+
+            if (_arcadeDriftActive)
+            {
+                // Charge mini-turbo over ~2.2s while holding a clean drift
+                DriftCharge = Mathf.Clamp01(DriftCharge + dt * (0.42f + 0.18f * Mathf.Clamp01(SpeedKmh / 140f)));
+
+                // Steer-into-turn tightens arc (38 deg), counter-steer widens arc (16 deg) — NEVER spins out!
+                float steerAlign = SteerInput * DriftDirection; // +1 into drift, -1 counter-steer
+                float targetSlipDeg = Mathf.Lerp(26f, 38f, Mathf.Clamp01(steerAlign));
+                if (steerAlign < 0f) targetSlipDeg = Mathf.Lerp(26f, 16f, Mathf.Clamp01(-steerAlign));
+
+                Vector3 flatVel = _rb.linearVelocity; flatVel.y = 0f;
+                Vector3 flatFwd = fwd; flatFwd.y = 0f;
+                if (flatVel.sqrMagnitude > 9f && flatFwd.sqrMagnitude > 0.01f)
+                {
+                    float curSlip = Vector3.SignedAngle(flatVel.normalized, flatFwd.normalized, Vector3.up);
+                    float desiredSlip = DriftDirection * targetSlipDeg;
+                    float slipErr = desiredSlip - curSlip;
+
+                    // Proportional yaw-rate magnet keeps the car effortlessly sideways in a sweeping arc
+                    float arcYaw = DriftDirection * Mathf.Lerp(0.75f, 1.85f, (steerAlign + 1f) * 0.5f);
+                    float targetYawRate = Mathf.Clamp(arcYaw + slipErr * 0.085f, -2.5f, 2.5f);
+                    Vector3 angVel = _rb.angularVelocity;
+                    angVel.y = Mathf.Lerp(angVel.y, targetYawRate, dt * 8.5f);
+                    _rb.angularVelocity = angVel;
+
+                    // Preserve ~93% momentum around corners so huge roundabout drifts feel effortless!
+                    float curSpd = flatVel.magnitude;
+                    float minKeep = Mathf.Min(curSpd, (TopSpeedKmh * 0.72f) / 3.6f);
+                    if (curSpd < minKeep * 0.99f && ThrottleInput >= -0.05f)
+                        _rb.AddForce(flatVel.normalized * (EngineForce * 0.25f));
+                }
+            }
+            else if (DriftCharge > 0f)
+            {
+                DriftCharge = Mathf.MoveTowards(DriftCharge, 0f, dt * 2.5f);
+            }
+
+            IsDrifting = IsGrounded && (_arcadeDriftActive || (HandbrakeInput && SpeedKmh > 25f) || (maxSlip > 0.30f && SpeedKmh > 38f));
             IsDrsActive = DrsInput && ThrottleInput > 0.2f && ForwardSpeedMs > 12f && !BrakeInput;
 
             if (groundedCount > 0)
@@ -392,9 +496,8 @@ namespace F1India.Vehicle
 
                 // Speed-coupled aero downforce (keeps car planted on NH-65 & fast campus sweepers!)
                 float downforce = DownforceCoeff * ForwardSpeedMs * ForwardSpeedMs;
-                _rb.AddForce(-up * Mathf.Min(downforce, 22000f));
+                _rb.AddForce(-up * Mathf.Min(downforce, 18000f));
 
-                // Gentle anti-roll torque when upright so rapid turns stay crisp
                 float compAvg = compSum / groundedCount;
                 if (!_wasGrounded && compAvg - _prevCompressionAvg > 0.35f)
                 {
@@ -405,11 +508,36 @@ namespace F1India.Vehicle
             }
             else
             {
-                // Airborne upright stabilizer (prevents awkward upside-down tumbles off offroad bumps!)
-                Vector3 torque = Vector3.Cross(transform.up, Vector3.up) * 2800f;
+                // Strong airborne upright stabilizer prevents upside-down tumbles
+                Vector3 torque = Vector3.Cross(transform.up, Vector3.up) * 4200f;
                 _rb.AddTorque(torque);
             }
+
+            // Automatic anti-beach recovery: never stay stuck on bumps, curbs, or sideways!
+            if (_chassisTouching && groundedCount < 2 && Mathf.Abs(ThrottleInput) > 0.1f)
+            {
+                _stuckTimer += dt;
+                if (_stuckTimer > 0.35f)
+                {
+                    _rb.AddForce(Vector3.up * 3200f + fwd * (Mathf.Sign(ThrottleInput) * 2400f), ForceMode.Force);
+                    _rb.AddTorque(Vector3.Cross(transform.up, Vector3.up) * 5500f);
+                }
+            }
+            else
+            {
+                _stuckTimer = 0f;
+            }
+
             _wasGrounded = IsGrounded;
+        }
+
+        private void ApplyAntiRollPair(ref WheelRig left, ref WheelRig right, Vector3 up)
+        {
+            if (left.Mount == null || right.Mount == null) return;
+            float diff = (left.Grounded ? left.Compression : 0f) - (right.Grounded ? right.Compression : 0f);
+            float force = diff * AntiRollStiffness;
+            if (left.Grounded) _rb.AddForceAtPosition(-up * force, left.Mount.position);
+            if (right.Grounded) _rb.AddForceAtPosition(up * force, right.Mount.position);
         }
 
         private DriveSurface DetectSurface(string objName, Vector3 hitPos)
@@ -551,21 +679,44 @@ namespace F1India.Vehicle
                 OnToastEvent?.Invoke("ATTENDANCE SPEEDRUN UNLOCKED", "AMPHITHEATER");
             }
 
-            if (SpeedKmh > 250f && uz < 160f && _overspeedToastCooldown <= 0f)
+            if (SpeedKmh > 175f && uz < 160f && _overspeedToastCooldown <= 0f)
             {
                 _overspeedToastCooldown = 14f;
-                OnToastEvent?.Invoke("CAMPUS SPEED LIMIT? NEVER HEARD OF IT", "250+ KM/H");
+                OnToastEvent?.Invoke("CAMPUS SPEED LIMIT? NEVER HEARD OF IT", "175+ KM/H");
             }
+        }
+
+        private void OnCollisionStay(Collision collision)
+        {
+            _chassisTouching = true;
+        }
+
+        private void OnCollisionExit(Collision collision)
+        {
+            _chassisTouching = false;
         }
 
         private void OnCollisionEnter(Collision collision)
         {
+            _chassisTouching = true;
             float mag = collision.relativeVelocity.magnitude;
-            if (mag > 6f)
+            Vector3 normal = collision.contactCount > 0 ? collision.GetContact(0).normal : Vector3.up;
+            bool isHorizontal = Mathf.Abs(normal.y) < 0.55f;
+
+            if (mag > 5.5f && isHorizontal)
             {
-                float strength = Mathf.Clamp01((mag - 6f) / 28f);
+                float strength = Mathf.Clamp01((mag - 5.5f) / 22f);
                 OnImpact?.Invoke(strength);
-                ImpulseSource?.GenerateImpulse(collision.relativeVelocity.normalized * (0.35f + strength * 0.9f));
+                ImpulseSource?.GenerateImpulse(collision.relativeVelocity.normalized * (0.35f + strength * 0.85f));
+
+                string hitName = collision.collider != null ? collision.collider.gameObject.name : "";
+                bool isTree = hitName.Contains("Tree") || hitName.Contains("Trunk") || hitName.Contains("Palm")
+                           || hitName.Contains("Cypress") || hitName.Contains("Neem") || hitName.Contains("Banyan");
+                if (isTree && mag > 12f && _treeToastCooldown <= 0f)
+                {
+                    _treeToastCooldown = 3.0f;
+                    OnToastEvent?.Invoke("TREE HUGGER!", "BONK");
+                }
             }
         }
     }

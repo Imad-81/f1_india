@@ -726,6 +726,40 @@ public static class BuildWoxsenCampus
         Make("Mat_HydGlassBlue",         Color.white, 0.94f, 0.45f, null, tHydBlue, 0.72f, 0.82f, 1.0f);
         Make("Mat_HydGlassGold",         Color.white, 0.94f, 0.48f, null, tHydGold, 0.72f, 0.82f, 1.0f);
         Make("Mat_HydResidentialFacade", Color.white, 0.65f, 0.12f, null, tHydRes,  0.75f, 0.84f, 1.0f);
+
+        // Indian Roadside Billboards & Glowing Neon Signs (URP/Lit with _BaseMap + _EmissionMap)
+        void MakeSignMat(string matName, string texFile, float smoothness, float emissionMult)
+        {
+            string texPath = $"{realTexDir}/{texFile}";
+            ConfigureTexImp(texPath, TextureImporterType.Default, true, false, false, TextureWrapMode.Clamp, 1024);
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            string mPath = $"{MatDir}/{matName}.mat";
+            Material sm = AssetDatabase.LoadAssetAtPath<Material>(mPath);
+            if (sm == null)
+            {
+                sm = new Material(urpLit) { name = matName };
+                AssetDatabase.CreateAsset(sm, mPath);
+            }
+            else sm.shader = urpLit;
+            sm.enableInstancing = true;
+            sm.SetColor("_BaseColor", Color.white);
+            sm.SetTexture("_BaseMap", tex);
+            sm.SetFloat("_Smoothness", smoothness);
+            sm.SetFloat("_Metallic", 0f);
+            sm.EnableKeyword("_EMISSION");
+            sm.SetTexture("_EmissionMap", tex);
+            sm.SetColor("_EmissionColor", Color.white * emissionMult);
+            EditorUtility.SetDirty(sm);
+            dict[matName] = sm;
+        }
+        MakeSignMat("Mat_HydBillboard_0", "Tex_HydBillboard_Biryani.png",  0.30f, 0.42f);
+        MakeSignMat("Mat_HydBillboard_1", "Tex_HydBillboard_TechPark.png", 0.30f, 0.42f);
+        MakeSignMat("Mat_HydBillboard_2", "Tex_HydBillboard_Cinema.png",   0.30f, 0.42f);
+        MakeSignMat("Mat_HydBillboard_3", "Tex_HydBillboard_Chai.png",     0.30f, 0.42f);
+        MakeSignMat("Mat_HydNeon_0",      "Tex_HydNeon_Cyan.png",          0.55f, 0.90f);
+        MakeSignMat("Mat_HydNeon_1",      "Tex_HydNeon_Magenta.png",       0.55f, 0.90f);
+        MakeSignMat("Mat_HydNeon_2",      "Tex_HydNeon_Gold.png",          0.55f, 0.90f);
+        MakeSignMat("Mat_HydNeon_3",      "Tex_HydNeon_Green.png",         0.55f, 0.90f);
         Make("Mat_FoliageDark",       WoxsenPalette.FoliageDark,       0.12f, 0f,    null, tFoliage,  0.60f, 0.85f, 1.5f);
         Make("Mat_FoliageMid",        WoxsenPalette.FoliageMid,        0.14f, 0f,    null, tFoliage,  0.58f, 0.85f, 1.5f);
         Make("Mat_HedgeLush",         WoxsenPalette.HedgeLush,         0.10f, 0f,    null, tFoliage,  0.62f, 0.88f, 1.6f);
@@ -1467,8 +1501,8 @@ public static class BuildWoxsenCampus
 
         const float yRoad = 0.14f;
         const float yLine = 0.19f;
-        const float yMedianGrass = 0.30f;
-        const float yCurbTop = 0.34f;
+        const float yMedianGrass = 0.20f;
+        const float yCurbTop = 0.21f;
 
         // NH-65 4-lane divided highway: two 15.0m carriageways + 3.2m continuous bush median (total 33.2m for multiplayer!)
         AddDividedBoulevard(hwyBuilder, curbBuilder, medianLawnBuilder, lineBuilder,
@@ -1480,9 +1514,9 @@ public static class BuildWoxsenCampus
             EntranceAvenue, laneWidth: 10.5f, medianWidth: 13.0f, yRoad, yCurbTop, yMedianGrass, yLine,
             sampleStep: 10f, spacing: 12f, hasDoubleLaneDash: true, parkwayMedians);
 
-        // Roundabout #1 (Main Gate Fountain — wider 19m drivable ring!)
+        // Roundabout #1 (Main Gate Fountain — wider 19m drivable ring + bevelled kerb!)
         AddRing(roadBuilder, Roundabout1Pos, 17.5f, 36.5f, 36, yRoad);
-        AddRing(curbBuilder, Roundabout1Pos, 16.5f, 17.7f, 36, yCurbTop);
+        AddBevelRing(curbBuilder, Roundabout1Pos, 16.5f, 17.7f, 36, yRoad, yCurbTop);
         AddDisc(medianLawnBuilder, Roundabout1Pos, 16.6f, 32, yMedianGrass);
         AddRing(lineBuilder, Roundabout1Pos, 26.8f, 27.2f, 36, yLine);
 
@@ -1507,9 +1541,9 @@ public static class BuildWoxsenCampus
         AddRibbon(roadBuilder, OvalApron, 12.0f, yRoad, 6f);
         AddOffsetDashedLine(lineBuilder, OvalApron, 0f, 0.24f, yLine, 3.5f, 3.5f);
 
-        // Roundabout #2 (Road Fountain overlooking the -5m Hostel decline — wider 15.5m ring!)
+        // Roundabout #2 (Road Fountain overlooking the -5m Hostel decline — wider 15.5m ring + bevelled kerb!)
         AddRing(roadBuilder, Roundabout2Pos, 13.5f, 29.0f, 32, yRoad);
-        AddRing(curbBuilder, Roundabout2Pos, 12.6f, 13.7f, 32, yCurbTop);
+        AddBevelRing(curbBuilder, Roundabout2Pos, 12.6f, 13.7f, 32, yRoad, yCurbTop);
         AddDisc(medianLawnBuilder, Roundabout2Pos, 12.7f, 28, yMedianGrass);
         AddRing(lineBuilder, Roundabout2Pos, 21.1f, 21.5f, 32, yLine);
 
@@ -1537,9 +1571,9 @@ public static class BuildWoxsenCampus
         AddRibbon(road, OffsetPolyline(pts, -offsetCenter), laneWidth, yRoad, sampleStep);
         AddRibbon(road, OffsetPolyline(pts, +offsetCenter), laneWidth, yRoad, sampleStep);
 
-        // Raised concrete median edges + green planted top strip
-        AddRibbon(curb, OffsetPolyline(pts, -(halfMed + 0.25f)), 0.55f, yCurb, sampleStep);
-        AddRibbon(curb, OffsetPolyline(pts, +(halfMed + 0.25f)), 0.55f, yCurb, sampleStep);
+        // Sloped bevelled concrete median edges (flush down to yRoad — car can never wedge underneath!)
+        AddBevelCurbRibbon(curb, OffsetPolyline(pts, -(halfMed + 0.25f)), 0.55f, yRoad, yCurb, sampleStep);
+        AddBevelCurbRibbon(curb, OffsetPolyline(pts, +(halfMed + 0.25f)), 0.55f, yRoad, yCurb, sampleStep);
         AddRibbon(lawn, pts, medianWidth, yLawn, sampleStep);
 
         // White lane markings
@@ -1909,6 +1943,15 @@ public static class BuildWoxsenCampus
             gen.BougainvilleaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/Woxsen_FloweringBush.fbx");
             if (hydPrefabs.TryGetValue("Hyd_Prop_BoostArch", out GameObject archPf)) gen.BoostArchPrefab = archPf;
             if (hydPrefabs.TryGetValue("Hyd_Prop_RoundaboutMonument", out GameObject monPf)) gen.RoundaboutMonumentPrefab = monPf;
+            gen.BillboardPrefabs = PickList(
+                "Hyd_Prop_Billboard_0", "Hyd_Prop_Billboard_1", "Hyd_Prop_Billboard_2", "Hyd_Prop_Billboard_3"
+            ).ToArray();
+            gen.NeonSignPrefabs = PickList(
+                "Hyd_Prop_NeonSign_0", "Hyd_Prop_NeonSign_1", "Hyd_Prop_NeonSign_2", "Hyd_Prop_NeonSign_3"
+            ).ToArray();
+            if (hydPrefabs.TryGetValue("Hyd_Prop_PowerPole", out GameObject polePf)) gen.PowerPolePrefab = polePf;
+            if (hydPrefabs.TryGetValue("Hyd_Prop_TrafficSignal", out GameObject sigPf)) gen.TrafficSignalPrefab = sigPf;
+            if (hydPrefabs.TryGetValue("Hyd_Prop_ShopStall", out GameObject stallPf)) gen.ShopStallPrefab = stallPf;
 
             gen.AsphaltMat = _mats["Mat_HighwayAsphalt"];
             gen.RoadLineMat = _mats["Mat_RoadLine"];
@@ -1916,13 +1959,17 @@ public static class BuildWoxsenCampus
             gen.PlazaMat = _mats["Mat_PrecastFacade"];
             gen.KerbRedMat = _mats["Mat_WoxsenCoral"];
             gen.KerbWhiteMat = _mats["Mat_GoalWhite"];
+            gen.WireMat = _mats["Mat_SteelCharcoal"];
 
-            // Attach live pooled AI Indian city traffic (auto-rickshaws & sedans)!
+            // Attach dense road-locked AI Indian city traffic (auto, sedan, TSRTC bus, lorry, scooter)!
             var traffic = cityGo.AddComponent<F1India.Hazards.HyderabadTrafficManager>();
             traffic.CityGen = gen;
             if (hydPrefabs.TryGetValue("Hyd_Traffic_Auto", out GameObject autoPf)) traffic.AutoPrefab = autoPf;
             if (hydPrefabs.TryGetValue("Hyd_Traffic_Sedan", out GameObject sedanPf)) traffic.SedanPrefab = sedanPf;
-            traffic.TrafficCount = 20;
+            traffic.VehiclePrefabs = PickList(
+                "Hyd_Traffic_Auto", "Hyd_Traffic_Sedan", "Hyd_Traffic_Bus", "Hyd_Traffic_Truck", "Hyd_Traffic_Scooter"
+            ).ToArray();
+            traffic.TrafficCount = 52;
         }
     }
 
@@ -1987,7 +2034,8 @@ public static class BuildWoxsenCampus
                 if (!hasBounds) { bounds = mr.bounds; hasBounds = true; }
                 else bounds.Encapsulate(mr.bounds);
             }
-            if (hasBounds && !name.Contains("BoostArch") && !name.Contains("RoundaboutMonument"))
+            if (hasBounds && !name.Contains("BoostArch") && !name.Contains("RoundaboutMonument")
+                && !name.Contains("TrafficSignal") && !name.Contains("NeonSign") && !name.Contains("Billboard"))
             {
                 var bc = root.GetComponent<BoxCollider>();
                 if (bc == null) bc = root.AddComponent<BoxCollider>();
@@ -2249,6 +2297,26 @@ public static class BuildWoxsenCampus
                 mr.receiveShadows = true;
             }
         }
+
+        // Attach spatial trunk collider manager covering ALL ~10,871 baked forest & mountain trees!
+        float[] trunkRadii = { 0.38f, 0.72f, 0.26f, 0.32f }; // Neem, Banyan, Cypress, Palm
+        var trunkList = new List<WoxsenForestColliderManager.TreeTrunk>(instances.Count);
+        foreach (var inst in instances)
+        {
+            if (inst.TreeType < 0 || inst.TreeType >= trunkRadii.Length) continue;
+            trunkList.Add(new WoxsenForestColliderManager.TreeTrunk
+            {
+                Position = inst.Pos,
+                Radius = trunkRadii[inst.TreeType] * inst.Scale
+            });
+        }
+        var colMgr = forestRoot.gameObject.AddComponent<WoxsenForestColliderManager>();
+        colMgr.Trunks = trunkList.ToArray();
+        colMgr.CellSize = 32f;
+        colMgr.ActivationRadius = 45f;
+        colMgr.PoolSize = 32;
+        colMgr.TrunkHeight = 5.5f;
+
         return bakedCount;
     }
 
@@ -2651,6 +2719,19 @@ public static class BuildWoxsenCampus
                 if (mf.sharedMesh != null && mf.gameObject.GetComponent<Collider>() == null)
                     mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
         }
+        else if (fbxName.StartsWith("Woxsen_Tree_") && go.GetComponent<CapsuleCollider>() == null)
+        {
+            // Trunk-only CapsuleCollider on hero/roadside/median trees (never on leaf canopies!)
+            float trunkR = fbxName.Contains("Banyan") ? 0.72f
+                         : fbxName.Contains("Neem")   ? 0.38f
+                         : fbxName.Contains("Palm")   ? 0.32f
+                                                      : 0.26f;
+            var cc = go.AddComponent<CapsuleCollider>();
+            cc.direction = 1; // Y-axis
+            cc.height = 5.5f;
+            cc.center = new Vector3(0f, 2.65f, 0f);
+            cc.radius = trunkR;
+        }
         return go;
     }
 
@@ -3036,6 +3117,14 @@ public static class BuildWoxsenCampus
         foreach (string gm in new[] { "Mat_GlazingTeal", "Mat_HydGlassBlue", "Mat_HydGlassGold", "Mat_HydResidentialFacade" })
             if (_mats.TryGetValue(gm, out Material gmat) && gmat != null) glowList.Add(gmat);
         atmo.NightGlowGlassMats = glowList.ToArray();
+        var neonList = new List<Material>();
+        foreach (string nm in new[]
+        {
+            "Mat_HydBillboard_0", "Mat_HydBillboard_1", "Mat_HydBillboard_2", "Mat_HydBillboard_3",
+            "Mat_HydNeon_0", "Mat_HydNeon_1", "Mat_HydNeon_2", "Mat_HydNeon_3"
+        })
+            if (_mats.TryGetValue(nm, out Material nmat) && nmat != null) neonList.Add(nmat);
+        atmo.NeonAndBillboardMats = neonList.ToArray();
         atmo.StreetLampPositions = _streetLampPositions.ToArray();
         atmo.CloudCookieSize = new Vector2(480f, 480f);
         atmo.CloudCookieSpeed = new Vector2(6.5f, 3.8f);
@@ -3351,6 +3440,57 @@ public static class BuildWoxsenCampus
         return Vector2.Distance(p, a + ab * t);
     }
 
+    private static void AddBevelCurbRibbon(MeshBuilder mb, Vector2[] pts, float width, float yBase, float yTop, float step)
+    {
+        var samples = SamplePolyline(pts, step);
+        float hw = width * 0.5f;
+        float skirt = 0.34f; // smooth sloped ramp skirt flush down to road surface
+        for (int i = 0; i < samples.Count - 1; i++)
+        {
+            Vector2 a = samples[i], b = samples[i + 1];
+            Vector2 dir = (b - a).normalized;
+            Vector2 perp = new Vector2(-dir.y, dir.x);
+            Vector2 pT = perp * hw;
+            Vector2 pB = perp * (hw + skirt);
+
+            Vector3 aTL = new Vector3(a.x - pT.x, yTop,  a.y - pT.y);
+            Vector3 aTR = new Vector3(a.x + pT.x, yTop,  a.y + pT.y);
+            Vector3 bTL = new Vector3(b.x - pT.x, yTop,  b.y - pT.y);
+            Vector3 bTR = new Vector3(b.x + pT.x, yTop,  b.y + pT.y);
+
+            Vector3 aBL = new Vector3(a.x - pB.x, yBase, a.y - pB.y);
+            Vector3 aBR = new Vector3(a.x + pB.x, yBase, a.y + pB.y);
+            Vector3 bBL = new Vector3(b.x - pB.x, yBase, b.y - pB.y);
+            Vector3 bBR = new Vector3(b.x + pB.x, yBase, b.y + pB.y);
+
+            mb.AddQuad(aTL, bTL, bTR, aTR); // flat top
+            mb.AddQuad(aBL, bBL, bTL, aTL); // left bevel ramp down to yRoad
+            mb.AddQuad(aTR, bTR, bBR, aBR); // right bevel ramp down to yRoad
+        }
+    }
+
+    private static void AddBevelRing(MeshBuilder mb, Vector2 center, float rInner, float rOuter, int segs, float yBase, float yTop)
+    {
+        float skirt = 0.34f;
+        for (int i = 0; i < segs; i++)
+        {
+            float a0 = (i / (float)segs) * Mathf.PI * 2f;
+            float a1 = ((i + 1) / (float)segs) * Mathf.PI * 2f;
+            Vector2 d0 = new Vector2(Mathf.Cos(a0), Mathf.Sin(a0));
+            Vector2 d1 = new Vector2(Mathf.Cos(a1), Mathf.Sin(a1));
+
+            Vector3 i0 = new Vector3(center.x + d0.x * rInner, yTop, center.y + d0.y * rInner);
+            Vector3 i1 = new Vector3(center.x + d1.x * rInner, yTop, center.y + d1.y * rInner);
+            Vector3 o0 = new Vector3(center.x + d0.x * rOuter, yTop, center.y + d0.y * rOuter);
+            Vector3 o1 = new Vector3(center.x + d1.x * rOuter, yTop, center.y + d1.y * rOuter);
+            Vector3 s0 = new Vector3(center.x + d0.x * (rOuter + skirt), yBase, center.y + d0.y * (rOuter + skirt));
+            Vector3 s1 = new Vector3(center.x + d1.x * (rOuter + skirt), yBase, center.y + d1.y * (rOuter + skirt));
+
+            mb.AddQuad(i0, i1, o1, o0); // flat top
+            mb.AddQuad(o0, o1, s1, s0); // outer bevel ramp flush to road
+        }
+    }
+
     private static void EnsureDir(string path)
     {
         if (!AssetDatabase.IsValidFolder(path))
@@ -3613,7 +3753,7 @@ public static class BuildWoxsenCampus
     {
         string meshPath = $"{MeshDir}/Woxsen_SpeedBreaker.asset";
         var m = new Mesh { name = "Woxsen_SpeedBreaker" };
-        const float halfW = 5.1f, halfL = 0.80f, peakH = 0.13f;
+        const float halfW = 5.1f, halfL = 1.20f, peakH = 0.085f;
         const int segs = 8;
         var verts = new List<Vector3>();
         var uvs = new List<Vector2>();

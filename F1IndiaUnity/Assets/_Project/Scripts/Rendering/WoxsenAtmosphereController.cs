@@ -53,6 +53,7 @@ namespace F1India.Rendering
 
         [Header("World-Wide Realism")]
         public Material[] NightGlowGlassMats;
+        public Material[] NeonAndBillboardMats;
         public ReflectionProbe DynamicFollowProbe;
 
         [Header("Cloud Shadow Drift")]
@@ -68,6 +69,17 @@ namespace F1India.Rendering
         private float _lastLampRefresh;
         private bool _appliedInitial;
         private readonly List<Vector3> _hydLampCache = new();
+        private readonly List<Vector3> _hydNeonCache = new();
+        private const int WarmLampCount = 10;
+        private const int NeonAccentCount = 4;
+        private const int TotalLampPool = WarmLampCount + NeonAccentCount;
+        private static readonly Color[] NeonAccentColors =
+        {
+            new Color(0.00f, 0.91f, 1.00f), // Electric Cyan
+            new Color(1.00f, 0.14f, 0.70f), // Hot Magenta
+            new Color(1.00f, 0.75f, 0.12f), // Warm Gold
+            new Color(0.12f, 1.00f, 0.46f), // Vivid Emerald
+        };
 
         private void Awake()
         {
@@ -158,6 +170,7 @@ namespace F1India.Rendering
             bool headlightsOn = false;
             float glassGlow = 0f;
             float resGlow = 0f;
+            float neonGlow = 0.75f;
             Color moteColor = WoxsenPalette.SunKey;
 
             switch (preset)
@@ -179,6 +192,7 @@ namespace F1India.Rendering
                     headlightsOn = false;
                     glassGlow = 0.0f;
                     resGlow = 0.0f;
+                    neonGlow = 0.75f;
                     moteColor = new Color(WoxsenPalette.SunKey.r, WoxsenPalette.SunKey.g, WoxsenPalette.SunKey.b, 0.28f);
                     SetLampPoolActive(false);
                     break;
@@ -201,6 +215,7 @@ namespace F1India.Rendering
                     headlightsOn = true;
                     glassGlow = 0.45f;
                     resGlow = 0.18f;
+                    neonGlow = 2.2f;
                     moteColor = new Color(WoxsenPalette.SunsetFogScatter.r, WoxsenPalette.SunsetFogScatter.g, WoxsenPalette.SunsetFogScatter.b, 0.36f);
                     SetLampPoolActive(false);
                     break;
@@ -220,8 +235,9 @@ namespace F1India.Rendering
                     SetLampEmission(5.5f);
                     if (SunFlare != null) SunFlare.intensity = 0.05f;
                     headlightsOn = true;
-                    glassGlow = 1.65f;
-                    resGlow = 0.65f;
+                    glassGlow = 0.95f;
+                    resGlow = 0.38f;
+                    neonGlow = 2.2f;
                     moteColor = new Color(WoxsenPalette.NightMoonKey.r, WoxsenPalette.NightMoonKey.g, WoxsenPalette.NightMoonKey.b, 0.22f);
                     SetLampPoolActive(true);
                     UpdateNearestStreetLampLights(GetActiveFocusPosition());
@@ -229,6 +245,7 @@ namespace F1India.Rendering
             }
 
             ApplyNightWindowGlow(glassGlow, resGlow);
+            ApplyNeonGlow(neonGlow);
             if (_dustMotes != null)
             {
                 var main = _dustMotes.main;
@@ -280,6 +297,19 @@ namespace F1India.Rendering
                     mat.EnableKeyword("_EMISSION");
                     mat.SetColor(EmissionColorId, WoxsenPalette.HydNightGlow * resGlow);
                 }
+            }
+        }
+
+        private void ApplyNeonGlow(float mult)
+        {
+            if (NeonAndBillboardMats == null) return;
+            foreach (var mat in NeonAndBillboardMats)
+            {
+                if (mat == null || !mat.HasProperty(EmissionColorId)) continue;
+                mat.EnableKeyword("_EMISSION");
+                bool isNeon = mat.name.Contains("Neon");
+                float scale = isNeon ? mult : (mult * 0.55f);
+                mat.SetColor(EmissionColorId, Color.white * scale);
             }
         }
 
@@ -429,9 +459,9 @@ namespace F1India.Rendering
             shape.scale = new Vector3(38f, 14f, 38f);
             var vel = _dustMotes.velocityOverLifetime;
             vel.enabled = true;
-            vel.x = new ParticleSystem.MinMaxCurve(0.35f, 0.75f);
-            vel.y = new ParticleSystem.MinMaxCurve(-0.1f, 0.15f);
-            vel.z = new ParticleSystem.MinMaxCurve(0.15f, 0.45f);
+            vel.x = 0.55f;
+            vel.y = 0.04f;
+            vel.z = 0.30f;
             var pr = go.GetComponent<ParticleSystemRenderer>();
             pr.sharedMaterial = _motesMat;
             pr.shadowCastingMode = ShadowCastingMode.Off;
@@ -439,7 +469,7 @@ namespace F1India.Rendering
 
         private void EnsureLampPool()
         {
-            if (_lampPool != null && _lampPool.Length == 6 && _lampPool[0] != null) return;
+            if (_lampPool != null && _lampPool.Length == TotalLampPool && _lampPool[0] != null) return;
             var old = transform.Find("__NightLampPool");
             if (old != null)
             {
@@ -448,16 +478,17 @@ namespace F1India.Rendering
             }
             var poolRoot = new GameObject("__NightLampPool") { hideFlags = HideFlags.DontSave };
             poolRoot.transform.SetParent(transform, false);
-            _lampPool = new Light[6];
-            for (int i = 0; i < 6; i++)
+            _lampPool = new Light[TotalLampPool];
+            for (int i = 0; i < TotalLampPool; i++)
             {
-                var go = new GameObject($"NightLamp_{i}");
+                bool isNeon = i >= WarmLampCount;
+                var go = new GameObject(isNeon ? $"NightNeon_{i - WarmLampCount}" : $"NightLamp_{i}");
                 go.transform.SetParent(poolRoot.transform, false);
                 var pt = go.AddComponent<Light>();
                 pt.type = LightType.Point;
-                pt.color = WoxsenPalette.WindowWarmGlow;
-                pt.range = 38f;
-                pt.intensity = 34f;
+                pt.color = isNeon ? NeonAccentColors[(i - WarmLampCount) % NeonAccentColors.Length] : WoxsenPalette.WindowWarmGlow;
+                pt.range = isNeon ? 38f : 56f;
+                pt.intensity = isNeon ? 48f : 92f;
                 pt.shadows = LightShadows.None;
                 pt.enabled = false;
                 _lampPool[i] = pt;
@@ -476,8 +507,9 @@ namespace F1India.Rendering
             EnsureLampPool();
             Vector3 focus = focusOverride ?? GetActiveFocusPosition();
 
-            // Choose Hyderabad City lamps dynamically when inside Hyderabad_InfiniteCity (X > 1950)
+            // Choose Hyderabad City lamps & neon accents dynamically when inside Hyderabad_InfiniteCity (X > 1950)
             Vector3[] candidates = StreetLampPositions;
+            _hydNeonCache.Clear();
             if (focus.x > 1950f)
             {
                 _hydLampCache.Clear();
@@ -488,52 +520,83 @@ namespace F1India.Rendering
                     {
                         if (t.name.Contains("StreetLamp"))
                             _hydLampCache.Add(t.position);
+                        else if (t.name.Contains("NeonSign") || t.name.Contains("Billboard"))
+                            _hydNeonCache.Add(t.position);
                     }
                 }
                 if (_hydLampCache.Count == 0)
                 {
-                    // Fallback grid points around the car in Hyderabad avenues
-                    for (int gx = -1; gx <= 1; gx++)
-                    {
+                    for (int gx = -2; gx <= 2; gx++)
                         for (int gz = 0; gz <= 1; gz++)
-                            _hydLampCache.Add(new Vector3(focus.x + gx * 30f, focus.y, focus.z + (gz == 0 ? -12f : 12f)));
-                    }
+                            _hydLampCache.Add(new Vector3(focus.x + gx * 28f, focus.y, focus.z + (gz == 0 ? -12f : 12f)));
                 }
                 candidates = _hydLampCache.ToArray();
             }
 
-            if (candidates == null || candidates.Length == 0) return;
-
-            int poolCount = _lampPool.Length;
-            float[] bestDists = new float[poolCount];
-            int[] bestIdx = new int[poolCount];
-            for (int k = 0; k < poolCount; k++) { bestDists[k] = float.MaxValue; bestIdx[k] = -1; }
-
-            for (int i = 0; i < candidates.Length; i++)
+            if (candidates != null && candidates.Length > 0)
             {
-                float d2 = (candidates[i] - focus).sqrMagnitude;
-                if (d2 >= bestDists[poolCount - 1]) continue;
-                int insertAt = poolCount - 1;
-                while (insertAt > 0 && d2 < bestDists[insertAt - 1])
+                float[] bestDists = new float[WarmLampCount];
+                int[] bestIdx = new int[WarmLampCount];
+                for (int k = 0; k < WarmLampCount; k++) { bestDists[k] = float.MaxValue; bestIdx[k] = -1; }
+
+                for (int i = 0; i < candidates.Length; i++)
                 {
-                    bestDists[insertAt] = bestDists[insertAt - 1];
-                    bestIdx[insertAt] = bestIdx[insertAt - 1];
-                    insertAt--;
+                    float d2 = (candidates[i] - focus).sqrMagnitude;
+                    if (d2 >= bestDists[WarmLampCount - 1]) continue;
+                    int insertAt = WarmLampCount - 1;
+                    while (insertAt > 0 && d2 < bestDists[insertAt - 1])
+                    {
+                        bestDists[insertAt] = bestDists[insertAt - 1];
+                        bestIdx[insertAt] = bestIdx[insertAt - 1];
+                        insertAt--;
+                    }
+                    bestDists[insertAt] = d2;
+                    bestIdx[insertAt] = i;
                 }
-                bestDists[insertAt] = d2;
-                bestIdx[insertAt] = i;
+
+                for (int k = 0; k < WarmLampCount; k++)
+                {
+                    if (bestIdx[k] >= 0)
+                    {
+                        _lampPool[k].transform.position = candidates[bestIdx[k]] + Vector3.up * 5.6f;
+                        _lampPool[k].enabled = ActivePreset == TimeOfDayPreset.Night;
+                    }
+                    else
+                    {
+                        _lampPool[k].enabled = false;
+                    }
+                }
             }
 
-            for (int k = 0; k < poolCount; k++)
+            // Drive 4 colored neon accent PointLights onto the nearest neon signs / billboards at Night
+            float[] bestNeonD = new float[NeonAccentCount];
+            int[] bestNeonI = new int[NeonAccentCount];
+            for (int k = 0; k < NeonAccentCount; k++) { bestNeonD[k] = float.MaxValue; bestNeonI[k] = -1; }
+            for (int i = 0; i < _hydNeonCache.Count; i++)
             {
-                if (bestIdx[k] >= 0)
+                float d2 = (_hydNeonCache[i] - focus).sqrMagnitude;
+                if (d2 >= bestNeonD[NeonAccentCount - 1]) continue;
+                int ins = NeonAccentCount - 1;
+                while (ins > 0 && d2 < bestNeonD[ins - 1])
                 {
-                    _lampPool[k].transform.position = candidates[bestIdx[k]] + Vector3.up * 6.5f;
-                    _lampPool[k].enabled = ActivePreset == TimeOfDayPreset.Night;
+                    bestNeonD[ins] = bestNeonD[ins - 1];
+                    bestNeonI[ins] = bestNeonI[ins - 1];
+                    ins--;
+                }
+                bestNeonD[ins] = d2;
+                bestNeonI[ins] = i;
+            }
+            for (int k = 0; k < NeonAccentCount; k++)
+            {
+                var pt = _lampPool[WarmLampCount + k];
+                if (bestNeonI[k] >= 0 && ActivePreset == TimeOfDayPreset.Night)
+                {
+                    pt.transform.position = _hydNeonCache[bestNeonI[k]] + Vector3.up * 2.0f;
+                    pt.enabled = true;
                 }
                 else
                 {
-                    _lampPool[k].enabled = false;
+                    pt.enabled = false;
                 }
             }
         }

@@ -34,6 +34,8 @@ namespace F1India.Vehicle
 
         private float _proxyYaw;
         private ChromaticAberration _chromatic;
+        private CinemachineFollow _chaseFollow;
+        private CinemachineRotationComposer _chaseAim;
         private float _vibPhase;
 
         private void Start()
@@ -47,7 +49,12 @@ namespace F1India.Vehicle
                     ChaseProxy.rotation = Quaternion.Euler(0f, _proxyYaw, 0f);
                 }
             }
-            var vol = FindFirstObjectByType<Volume>();
+            if (ChaseCam != null)
+            {
+                _chaseFollow = ChaseCam.GetComponent<CinemachineFollow>();
+                _chaseAim = ChaseCam.GetComponent<CinemachineRotationComposer>();
+            }
+            var vol = FindAnyObjectByType<Volume>();
             if (vol != null && vol.sharedProfile != null)
                 vol.sharedProfile.TryGet(out _chromatic);
             ApplyMode(0);
@@ -67,15 +74,15 @@ namespace F1India.Vehicle
                 Vector3 proxyPos = Car.transform.position;
                 if (Car.IsGrounded)
                 {
-                    float speedT = Mathf.Clamp01(Car.SpeedKmh / 280f);
+                    float vibSpeedT = Mathf.Clamp01(Car.SpeedKmh / 225f);
                     float vibAmp = 0f;
                     if (Car.CurrentSurface != DriveSurface.Asphalt && Car.SpeedKmh > 18f)
                         vibAmp = 0.045f * Mathf.Clamp01(Car.SpeedKmh / 90f);
-                    else if (Car.SpeedKmh > 140f)
-                        vibAmp = 0.015f * Mathf.InverseLerp(140f, 320f, Car.SpeedKmh);
+                    else if (Car.SpeedKmh > 110f)
+                        vibAmp = 0.015f * Mathf.InverseLerp(110f, 225f, Car.SpeedKmh);
                     if (vibAmp > 0.0005f)
                     {
-                        _vibPhase += Time.deltaTime * (38f + speedT * 26f);
+                        _vibPhase += Time.deltaTime * (38f + vibSpeedT * 26f);
                         proxyPos.y += Mathf.Sin(_vibPhase * 1.3f) * vibAmp;
                         proxyPos.x += Mathf.Cos(_vibPhase * 2.1f) * vibAmp * 0.45f;
                     }
@@ -96,22 +103,41 @@ namespace F1India.Vehicle
                 ChaseProxy.rotation = Quaternion.Euler(0f, _proxyYaw, 0f);
             }
 
-            // Speed & DRS coupled FOV punch
+            // Speed, DRS & Drift-Boost coupled FOV + dynamic cornering camera feel (NO motion blur)
+            float speedT = Mathf.Clamp01(Car.SpeedKmh / 225f);
             if (ChaseCam != null)
             {
-                float speedT = Mathf.Clamp01(Car.SpeedKmh / 320f);
                 float drsBonus = Car.IsDrsActive ? 3.5f : 0f;
-                float targetFov = Mathf.Lerp(BaseChaseFov, MaxChaseFov, speedT) + drsBonus;
+                float boostBonus = Car.DriftBoostTimer > 0f ? 4.5f : 0f;
+                float targetFov = Mathf.Lerp(BaseChaseFov, MaxChaseFov, speedT) + drsBonus + boostBonus;
                 var lens = ChaseCam.Lens;
                 lens.FieldOfView = Mathf.Lerp(lens.FieldOfView, targetFov, Time.deltaTime * 6f);
+                float targetDutch = -Car.SteerInput * 1.6f * Mathf.Clamp01(Car.SpeedKmh / 100f);
+                lens.Dutch = Mathf.Lerp(lens.Dutch, targetDutch, Time.deltaTime * 6f);
                 ChaseCam.Lens = lens;
+            }
+
+            if (_chaseFollow != null)
+            {
+                float targetZ = Car.BrakeInput ? -6.15f : (Car.ThrottleInput > 0.1f ? -7.1f : -6.5f);
+                if (Car.DriftBoostTimer > 0f) targetZ -= 0.35f;
+                Vector3 off = _chaseFollow.FollowOffset;
+                off.z = Mathf.Lerp(off.z, targetZ, Time.deltaTime * 5f);
+                _chaseFollow.FollowOffset = off;
+            }
+
+            if (_chaseAim != null)
+            {
+                float lookX = (Car.IsDrifting ? Car.DriftDirection : Car.SteerInput) * 0.95f * Mathf.Clamp01(Car.SpeedKmh / 80f);
+                Vector3 toff = _chaseAim.TargetOffset;
+                toff.x = Mathf.Lerp(toff.x, lookX, Time.deltaTime * 5f);
+                _chaseAim.TargetOffset = toff;
             }
 
             // Speed-coupled subtle chromatic aberration punch (never motion blur!)
             if (_chromatic != null)
             {
-                float speedT = Mathf.Clamp01(Car.SpeedKmh / 320f);
-                float drsBonus = Car.IsDrsActive ? 0.03f : 0f;
+                float drsBonus = (Car.IsDrsActive || Car.DriftBoostTimer > 0f) ? 0.03f : 0f;
                 float targetCa = Mathf.Clamp(speedT * 0.11f + drsBonus, 0f, 0.14f);
                 _chromatic.intensity.Override(Mathf.Lerp(_chromatic.intensity.value, targetCa, Time.deltaTime * 8f));
             }

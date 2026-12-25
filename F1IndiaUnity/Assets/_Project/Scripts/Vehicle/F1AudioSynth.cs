@@ -25,6 +25,8 @@ namespace F1India.Vehicle
         private AudioSource _sfxSrc;
         private AudioClip _hornClip;
         private AudioClip _impactClip;
+        private AudioClip _shiftPopClip;
+        private AudioClip _boostWhooshClip;
         private float _shiftBlip;
         private bool _echoStarted;
 
@@ -64,10 +66,13 @@ namespace F1India.Vehicle
             _sfxSrc = CreateSource("Audio_SFX", false);
             _hornClip = BuildIndianHornClip();
             _impactClip = BuildImpactClip();
+            _shiftPopClip = BuildShiftPopClip();
+            _boostWhooshClip = BuildBoostWhooshClip();
 
             _car.OnHornPressed += PlayHorn;
             _car.OnImpact += PlayImpact;
             _car.OnGearShifted += OnGearShift;
+            _car.OnDriftBoost += OnDriftBoost;
         }
 
         private void Start()
@@ -89,6 +94,7 @@ namespace F1India.Vehicle
             _car.OnHornPressed -= PlayHorn;
             _car.OnImpact -= PlayImpact;
             _car.OnGearShifted -= OnGearShift;
+            _car.OnDriftBoost -= OnDriftBoost;
         }
 
         private void Update()
@@ -128,8 +134,8 @@ namespace F1India.Vehicle
             if (_car.IsGrounded && _car.SpeedKmh > 24f)
             {
                 float slip = Mathf.Max(_car.LateralSlipRatio, _car.HandbrakeInput ? 0.85f : 0f);
-                if (slip > 0.24f)
-                    skidTarget = Mathf.Clamp01((slip - 0.24f) / 0.5f) * 0.35f * SfxGain * MasterGain;
+                if (slip > 0.16f)
+                    skidTarget = Mathf.Clamp01((slip - 0.16f) / 0.5f) * 0.36f * SfxGain * MasterGain;
                 if (_car.CurrentSurface != DriveSurface.Asphalt)
                     skidTarget = Mathf.Max(skidTarget, Mathf.Clamp01(_car.SpeedKmh / 160f) * 0.16f * SfxGain * MasterGain);
             }
@@ -139,7 +145,18 @@ namespace F1India.Vehicle
 
         private void OnGearShift(int gear)
         {
-            if (gear > 1) _shiftBlip = 1f;
+            if (gear > 1)
+            {
+                _shiftBlip = 1f;
+                if (_sfxSrc != null && _shiftPopClip != null && _car != null && _car.SpeedKmh > 35f)
+                    _sfxSrc.PlayOneShot(_shiftPopClip, 0.35f * SfxGain * MasterGain);
+            }
+        }
+
+        private void OnDriftBoost(int tier)
+        {
+            if (_sfxSrc != null && _boostWhooshClip != null)
+                _sfxSrc.PlayOneShot(_boostWhooshClip, (tier == 2 ? 0.72f : 0.48f) * SfxGain * MasterGain);
         }
 
         public void PlayHorn()
@@ -251,6 +268,46 @@ namespace F1India.Vehicle
             }
             ApplyFade(data, 220);
             var clip = AudioClip.Create("Indian_Airhorn", total, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip BuildShiftPopClip()
+        {
+            int samples = Mathf.RoundToInt(0.11f * SampleRate);
+            float[] data = new float[samples];
+            var rng = new System.Random(314);
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / SampleRate;
+                float env = Mathf.Exp(-t * 36f);
+                float pop = Mathf.Sin(t * (165f - t * 620f) * Mathf.PI * 2f) * 0.55f;
+                float crackle = (float)(rng.NextDouble() * 2.0 - 1.0) * 0.45f;
+                data[i] = (pop + crackle) * env * 0.85f;
+            }
+            ApplyFade(data, 60);
+            var clip = AudioClip.Create("F1_ShiftPop", samples, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip BuildBoostWhooshClip()
+        {
+            int samples = Mathf.RoundToInt(0.45f * SampleRate);
+            float[] data = new float[samples];
+            var rng = new System.Random(271);
+            float lp = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / SampleRate;
+                float env = Mathf.Clamp01(t * 14f) * Mathf.Exp(-t * 5.2f);
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp = lp * 0.82f + white * 0.18f;
+                float sweep = Mathf.Sin(t * (220f + t * 920f) * Mathf.PI * 2f) * 0.35f;
+                data[i] = (lp * 0.9f + sweep) * env * 0.72f;
+            }
+            ApplyFade(data, 180);
+            var clip = AudioClip.Create("F1_BoostWhoosh", samples, 1, SampleRate, false);
             clip.SetData(data, 0);
             return clip;
         }

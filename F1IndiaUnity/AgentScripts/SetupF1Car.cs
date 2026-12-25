@@ -146,7 +146,7 @@ public static class SetupF1Car
         hud.CameraRig = rig;
 
         // Wire car headlights into WoxsenAtmosphereController if present in scene
-        var atmo = Object.FindFirstObjectByType<WoxsenAtmosphereController>();
+        var atmo = Object.FindAnyObjectByType<WoxsenAtmosphereController>();
         if (atmo != null)
         {
             var hlL = carInstance.transform.Find("VisualBody/F1_Headlight_L")?.GetComponent<Light>();
@@ -396,10 +396,32 @@ public static class SetupF1Car
         var root = new GameObject("WoxsenF1Car");
         root.AddComponent<Rigidbody>();
 
-        // Raised chassis collider so raycast wheels carry the car cleanly over bumps/curbs
+        // Zero-friction boat-hull PhysicsMaterial so chassis glances cleanly off curbs/bumps/trees
+        PhysicsMaterial hullPhys = EnsureCarHullPhysicsMaterial();
+
+        // Raised main central BoxCollider (bottom Y = 0.30m clears speed breakers & bevelled kerbs!)
         var box = root.AddComponent<BoxCollider>();
-        box.size = new Vector3(1.78f, 0.72f, 4.95f);
-        box.center = new Vector3(0f, 0.54f, 0.04f);
+        box.size = new Vector3(1.50f, 0.56f, 4.40f);
+        box.center = new Vector3(0f, 0.58f, 0.04f);
+        box.sharedMaterial = hullPhys;
+
+        // Smooth rounded nose/center & side-pod CapsuleColliders glance cleanly from sideways impacts
+        var noseCap = root.AddComponent<CapsuleCollider>();
+        noseCap.direction = 2; // Z-axis
+        noseCap.radius = 0.42f;
+        noseCap.height = 4.95f;
+        noseCap.center = new Vector3(0f, 0.56f, 0.06f);
+        noseCap.sharedMaterial = hullPhys;
+
+        foreach (float sx in new[] { -0.62f, 0.62f })
+        {
+            var pod = root.AddComponent<CapsuleCollider>();
+            pod.direction = 2; // Z-axis
+            pod.radius = 0.30f;
+            pod.height = 3.40f;
+            pod.center = new Vector3(sx, 0.56f, -0.15f);
+            pod.sharedMaterial = hullPhys;
+        }
 
         var body = new GameObject("VisualBody").transform;
         body.SetParent(root.transform, false);
@@ -430,22 +452,60 @@ public static class SetupF1Car
         shMr.shadowCastingMode = ShadowCastingMode.Off;
         shMr.receiveShadows = false;
 
-        // Nose-mounted LED headlights (off by default for Afternoon; auto-on at Sunset/Night or [L])
-        foreach (var side in new[] { ("F1_Headlight_L", -0.34f), ("F1_Headlight_R", 0.34f) })
+        // Bright nose-mounted LED headlights + fill light + glowing lenses + volumetric beam cones
+        Material lensMat = EnsureHeadlightLensMaterial();
+        Material beamMat = EnsureHeadlightBeamMaterial();
+        Mesh coneMesh = BuildHeadlightConeMesh();
+        foreach (var side in new[] { ("F1_Headlight_L", "F1_Lens_L", "F1_HeadlightCone_L", -0.34f), ("F1_Headlight_R", "F1_Lens_R", "F1_HeadlightCone_R", 0.34f) })
         {
             var hlGo = new GameObject(side.Item1);
             hlGo.transform.SetParent(body, false);
-            hlGo.transform.localPosition = new Vector3(side.Item2, 0.44f, 2.42f);
-            hlGo.transform.localRotation = Quaternion.Euler(6f, 0f, 0f);
+            hlGo.transform.localPosition = new Vector3(side.Item4, 0.44f, 2.42f);
+            hlGo.transform.localRotation = Quaternion.Euler(4f, 0f, 0f);
             var sp = hlGo.AddComponent<Light>();
             sp.type = LightType.Spot;
-            sp.spotAngle = 58f;
-            sp.range = 65f;
-            sp.intensity = 35f;
+            sp.spotAngle = 74f;
+            sp.innerSpotAngle = 42f;
+            sp.range = 140f;
+            sp.intensity = 220f;
             sp.color = WoxsenPalette.HeadlightWhite;
             sp.shadows = LightShadows.None;
             sp.enabled = false;
+
+            var lens = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            lens.name = side.Item2;
+            Object.DestroyImmediate(lens.GetComponent<Collider>());
+            lens.transform.SetParent(body, false);
+            lens.transform.localPosition = new Vector3(side.Item4, 0.44f, 2.46f);
+            lens.transform.localScale = new Vector3(0.22f, 0.09f, 0.06f);
+            var lmr = lens.GetComponent<MeshRenderer>();
+            lmr.sharedMaterial = lensMat;
+            lmr.shadowCastingMode = ShadowCastingMode.Off;
+            lens.SetActive(false);
+
+            var cone = new GameObject(side.Item3);
+            cone.transform.SetParent(body, false);
+            cone.transform.localPosition = new Vector3(side.Item4, 0.44f, 2.48f);
+            cone.transform.localRotation = Quaternion.Euler(4f, 0f, 0f);
+            cone.AddComponent<MeshFilter>().sharedMesh = coneMesh;
+            var cmr = cone.AddComponent<MeshRenderer>();
+            cmr.sharedMaterial = beamMat;
+            cmr.shadowCastingMode = ShadowCastingMode.Off;
+            cmr.receiveShadows = false;
+            cone.SetActive(false);
         }
+
+        // Front nose fill light for ultra-readable near-field illumination at night
+        var fillGo = new GameObject("F1_HeadlightFill");
+        fillGo.transform.SetParent(body, false);
+        fillGo.transform.localPosition = new Vector3(0f, 0.55f, 3.2f);
+        var fillPt = fillGo.AddComponent<Light>();
+        fillPt.type = LightType.Point;
+        fillPt.range = 20f;
+        fillPt.intensity = 22f;
+        fillPt.color = WoxsenPalette.HeadlightWhite;
+        fillPt.shadows = LightShadows.None;
+        fillPt.enabled = false;
 
         // Rear rain/brake LED glow light
         var tailGo = new GameObject("F1_RearRainLight");
@@ -503,6 +563,87 @@ public static class SetupF1Car
         root.AddComponent<F1CarVFX>();
 
         return root;
+    }
+
+    private static PhysicsMaterial EnsureCarHullPhysicsMaterial()
+    {
+        const string path = "Assets/_Project/Settings/WoxsenCarHull.physicMaterial";
+        var pm = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(path);
+        if (pm == null)
+        {
+            pm = new PhysicsMaterial("WoxsenCarHull");
+            AssetDatabase.CreateAsset(pm, path);
+        }
+        pm.dynamicFriction = 0f;
+        pm.staticFriction = 0f;
+        pm.bounciness = 0.08f;
+        pm.frictionCombine = PhysicsMaterialCombine.Minimum;
+        pm.bounceCombine = PhysicsMaterialCombine.Minimum;
+        EditorUtility.SetDirty(pm);
+        return pm;
+    }
+
+    private static Material EnsureHeadlightLensMaterial()
+    {
+        const string path = "Assets/_Project/Art/Materials/Mat_HeadlightLens.mat";
+        Shader sh = Shader.Find("Universal Render Pipeline/Lit");
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null) { mat = new Material(sh) { name = "Mat_HeadlightLens" }; AssetDatabase.CreateAsset(mat, path); }
+        else mat.shader = sh;
+        mat.SetColor("_BaseColor", WoxsenPalette.HeadlightWhite);
+        mat.EnableKeyword("_EMISSION");
+        mat.SetColor("_EmissionColor", WoxsenPalette.HeadlightWhite * 3.2f);
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
+    private static Material EnsureHeadlightBeamMaterial()
+    {
+        const string path = "Assets/_Project/Art/Materials/Mat_HeadlightBeam.mat";
+        Shader sh = Shader.Find("Woxsen/HeadlightBeam") ?? Shader.Find("Universal Render Pipeline/Unlit");
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null) { mat = new Material(sh) { name = "Mat_HeadlightBeam" }; AssetDatabase.CreateAsset(mat, path); }
+        else mat.shader = sh;
+        if (mat.HasProperty("_BeamColor")) mat.SetColor("_BeamColor", WoxsenPalette.HeadlightWhite);
+        if (mat.HasProperty("_Intensity")) mat.SetFloat("_Intensity", 0.26f);
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
+    private static Mesh BuildHeadlightConeMesh()
+    {
+        const string path = "Assets/_Project/Art/GeneratedMeshes/F1_HeadlightCone.asset";
+        var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+        if (existing != null) AssetDatabase.DeleteAsset(path);
+
+        const int segs = 18;
+        const float rStart = 0.14f, rEnd = 2.8f, len = 22f;
+        var verts = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var tris = new List<int>();
+        for (int i = 0; i <= segs; i++)
+        {
+            float a = (i / (float)segs) * Mathf.PI * 2f;
+            float cx = Mathf.Cos(a), sy = Mathf.Sin(a);
+            verts.Add(new Vector3(cx * rStart, sy * rStart, 0f));
+            uvs.Add(new Vector2(i / (float)segs, 0f));
+            verts.Add(new Vector3(cx * rEnd, sy * rEnd, len));
+            uvs.Add(new Vector2(i / (float)segs, 1f));
+        }
+        for (int i = 0; i < segs; i++)
+        {
+            int k = i * 2;
+            tris.Add(k); tris.Add(k + 2); tris.Add(k + 1);
+            tris.Add(k + 1); tris.Add(k + 2); tris.Add(k + 3);
+        }
+        var m = new Mesh { name = "F1_HeadlightCone" };
+        m.SetVertices(verts);
+        m.SetUVs(0, uvs);
+        m.SetTriangles(tris, 0);
+        m.RecalculateNormals();
+        m.RecalculateBounds();
+        AssetDatabase.CreateAsset(m, path);
+        return m;
     }
 
     private static Material EnsureContactShadowMaterial()

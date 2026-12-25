@@ -56,6 +56,11 @@ namespace F1India.Track
         public GameObject BoostArchPrefab;
         public GameObject RoundaboutMonumentPrefab;
         public GameObject BougainvilleaPrefab;
+        public GameObject[] BillboardPrefabs;
+        public GameObject[] NeonSignPrefabs;
+        public GameObject PowerPolePrefab;
+        public GameObject TrafficSignalPrefab;
+        public GameObject ShopStallPrefab;
 
         [Header("Shared Block Materials")]
         public Material AsphaltMat;
@@ -64,6 +69,7 @@ namespace F1India.Track
         public Material PlazaMat;
         public Material KerbRedMat;
         public Material KerbWhiteMat;
+        public Material WireMat;
 
         public int ActiveChunkCount => _activeChunks.Count;
         public int ActiveBuildingCount { get; private set; }
@@ -91,6 +97,14 @@ namespace F1India.Track
             public bool PreferTall;
         }
 
+        private struct PropSpot
+        {
+            public Vector3 Pos;
+            public float Yaw;
+            public float Scale;
+            public int Variant;
+        }
+
         private struct ArchetypeTemplate
         {
             public Mesh GroundMesh;
@@ -99,6 +113,11 @@ namespace F1India.Track
             public Vector3[] TreeSpots;
             public Vector3[] LampSpots;
             public float[] LampYaws;
+            public PropSpot[] PoleSpots;
+            public PropSpot[] BillboardSpots;
+            public PropSpot[] NeonSpots;
+            public PropSpot[] SignalSpots;
+            public PropSpot[] StallSpots;
         }
 
         private struct MacroCellLayout
@@ -148,7 +167,7 @@ namespace F1India.Track
             _poolParent.gameObject.SetActive(false);
 
             for (int i = 0; i < 8; i++) _chunkPools[i] = new Stack<GameObject>();
-            _sharedMats = new[] { AsphaltMat, RoadLineMat, SidewalkMat, SidewalkMat, KerbRedMat, KerbWhiteMat };
+            _sharedMats = new[] { AsphaltMat, RoadLineMat, SidewalkMat, SidewalkMat, KerbRedMat, KerbWhiteMat, WireMat != null ? WireMat : AsphaltMat };
             BuildMacroBlueprints();
             BuildAllArchetypeTemplates();
         }
@@ -253,6 +272,34 @@ namespace F1India.Track
             var layout = GetChunkLayout(c.x, c.y);
             if (alongX) return (layout.Mask & (DIR_E | DIR_W)) != 0;
             return (layout.Mask & (DIR_N | DIR_S)) != 0;
+        }
+
+        public int GetCellMask(int cx, int cz)
+        {
+            if (cx < MinChunkX) return 0;
+            return GetChunkLayout(cx, cz).Mask;
+        }
+
+        public void GetCellInfo(int cx, int cz, out int mask, out TileArchetype arch, out int rotSteps)
+        {
+            if (cx < MinChunkX)
+            {
+                mask = 0; arch = TileArchetype.DenseBlock; rotSteps = 0;
+                return;
+            }
+            var layout = GetChunkLayout(cx, cz);
+            mask = layout.Mask;
+            arch = layout.Arch;
+            rotSteps = layout.RotSteps;
+        }
+
+        public Vector3 CellCenterWorld(int cx, int cz)
+        {
+            return new Vector3(
+                CityOrigin.x + (cx + 0.5f) * BlockSize,
+                CityOrigin.y,
+                CityOrigin.z + (cz + 0.5f) * BlockSize
+            );
         }
 
         public float SampleRoadHeight(Vector3 worldPos)
@@ -491,10 +538,17 @@ namespace F1India.Track
         private bool IsBuildingKey(GameObject key)
         {
             if (key == null || key == StreetLampPrefab || key == BoostArchPrefab ||
-                key == RoundaboutMonumentPrefab || key == BougainvilleaPrefab) return false;
+                key == RoundaboutMonumentPrefab || key == BougainvilleaPrefab ||
+                key == PowerPolePrefab || key == TrafficSignalPrefab || key == ShopStallPrefab) return false;
             if (StreetTreePrefabs != null)
                 for (int i = 0; i < StreetTreePrefabs.Length; i++)
                     if (StreetTreePrefabs[i] == key) return false;
+            if (BillboardPrefabs != null)
+                for (int i = 0; i < BillboardPrefabs.Length; i++)
+                    if (BillboardPrefabs[i] == key) return false;
+            if (NeonSignPrefabs != null)
+                for (int i = 0; i < NeonSignPrefabs.Length; i++)
+                    if (NeonSignPrefabs[i] == key) return false;
             return true;
         }
 
@@ -610,6 +664,14 @@ namespace F1India.Track
                     inst.transform.localPosition = tpl.TreeSpots[i];
                     inst.transform.localRotation = Quaternion.Euler(0f, Next01() * 360f, 0f);
                     inst.transform.localScale = Vector3.one * Mathf.Lerp(0.85f, 1.18f, Next01());
+                    if (inst.GetComponent<CapsuleCollider>() == null)
+                    {
+                        var cc = inst.AddComponent<CapsuleCollider>();
+                        cc.direction = 1;
+                        cc.height = 5.5f;
+                        cc.center = new Vector3(0f, 2.65f, 0f);
+                        cc.radius = 0.32f;
+                    }
                     items.Add(new PooledItem { PrefabKey = tp, Instance = inst });
                 }
             }
@@ -636,6 +698,79 @@ namespace F1India.Track
                     l.transform.localRotation = Quaternion.Euler(0f, tpl.LampYaws[i], 0f);
                     l.transform.localScale = Vector3.one;
                     items.Add(new PooledItem { PrefabKey = StreetLampPrefab, Instance = l });
+                }
+            }
+
+            if (PowerPolePrefab != null && tpl.PoleSpots != null)
+            {
+                for (int i = 0; i < tpl.PoleSpots.Length; i++)
+                {
+                    var sp = tpl.PoleSpots[i];
+                    var inst = AcquirePrefab(PowerPolePrefab, root);
+                    inst.transform.localPosition = sp.Pos;
+                    inst.transform.localRotation = Quaternion.Euler(0f, sp.Yaw, 0f);
+                    inst.transform.localScale = Vector3.one * (sp.Scale > 0.01f ? sp.Scale : 1f);
+                    items.Add(new PooledItem { PrefabKey = PowerPolePrefab, Instance = inst });
+                }
+            }
+
+            if (BillboardPrefabs != null && BillboardPrefabs.Length > 0 && tpl.BillboardSpots != null)
+            {
+                for (int i = 0; i < tpl.BillboardSpots.Length; i++)
+                {
+                    var sp = tpl.BillboardSpots[i];
+                    int bi = ((int)(Next01() * BillboardPrefabs.Length) + sp.Variant) % BillboardPrefabs.Length;
+                    var pf = BillboardPrefabs[bi];
+                    if (pf == null) continue;
+                    var inst = AcquirePrefab(pf, root);
+                    inst.transform.localPosition = sp.Pos;
+                    inst.transform.localRotation = Quaternion.Euler(0f, sp.Yaw, 0f);
+                    inst.transform.localScale = Vector3.one * (sp.Scale > 0.01f ? sp.Scale : 1f);
+                    items.Add(new PooledItem { PrefabKey = pf, Instance = inst });
+                }
+            }
+
+            if (NeonSignPrefabs != null && NeonSignPrefabs.Length > 0 && tpl.NeonSpots != null)
+            {
+                for (int i = 0; i < tpl.NeonSpots.Length; i++)
+                {
+                    var sp = tpl.NeonSpots[i];
+                    int ni = (sp.Variant >= 0 && sp.Variant < NeonSignPrefabs.Length)
+                        ? sp.Variant
+                        : ((int)(Next01() * NeonSignPrefabs.Length) % NeonSignPrefabs.Length);
+                    var pf = NeonSignPrefabs[ni];
+                    if (pf == null) continue;
+                    var inst = AcquirePrefab(pf, root);
+                    inst.transform.localPosition = sp.Pos;
+                    inst.transform.localRotation = Quaternion.Euler(0f, sp.Yaw, 0f);
+                    inst.transform.localScale = Vector3.one * (sp.Scale > 0.01f ? sp.Scale : 1f);
+                    items.Add(new PooledItem { PrefabKey = pf, Instance = inst });
+                }
+            }
+
+            if (TrafficSignalPrefab != null && tpl.SignalSpots != null)
+            {
+                for (int i = 0; i < tpl.SignalSpots.Length; i++)
+                {
+                    var sp = tpl.SignalSpots[i];
+                    var inst = AcquirePrefab(TrafficSignalPrefab, root);
+                    inst.transform.localPosition = sp.Pos;
+                    inst.transform.localRotation = Quaternion.Euler(0f, sp.Yaw, 0f);
+                    inst.transform.localScale = Vector3.one;
+                    items.Add(new PooledItem { PrefabKey = TrafficSignalPrefab, Instance = inst });
+                }
+            }
+
+            if (ShopStallPrefab != null && tpl.StallSpots != null)
+            {
+                for (int i = 0; i < tpl.StallSpots.Length; i++)
+                {
+                    var sp = tpl.StallSpots[i];
+                    var inst = AcquirePrefab(ShopStallPrefab, root);
+                    inst.transform.localPosition = sp.Pos;
+                    inst.transform.localRotation = Quaternion.Euler(0f, sp.Yaw, 0f);
+                    inst.transform.localScale = Vector3.one * (sp.Scale > 0.01f ? sp.Scale : 1f);
+                    items.Add(new PooledItem { PrefabKey = ShopStallPrefab, Instance = inst });
                 }
             }
         }
@@ -672,8 +807,8 @@ namespace F1India.Track
             public readonly List<Vector3> V = new List<Vector3>();
             public readonly List<Vector3> N = new List<Vector3>();
             public readonly List<Vector2> UV = new List<Vector2>();
-            public readonly List<int>[] T = { new(), new(), new(), new(), new(), new() };
-            // 0=Asphalt, 1=RoadLine, 2=Sidewalk, 3=Plaza, 4=KerbRed, 5=KerbWhite
+            public readonly List<int>[] T = { new(), new(), new(), new(), new(), new(), new() };
+            // 0=Asphalt, 1=RoadLine, 2=Sidewalk, 3=Plaza, 4=KerbRed, 5=KerbWhite, 6=Wire
 
             public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n, float uvScale, int sub)
             {
@@ -769,12 +904,36 @@ namespace F1India.Track
                 }
             }
 
+            public void WireSpan(Vector3 p0, Vector3 p1, float sag, float thickness, int segs = 8)
+            {
+                Vector3 dir = p1 - p0;
+                dir.y = 0f;
+                Vector3 side = dir.sqrMagnitude > 1e-4f
+                    ? new Vector3(-dir.z, 0f, dir.x).normalized * (thickness * 0.5f)
+                    : Vector3.right * (thickness * 0.5f);
+                Vector3 upOff = Vector3.up * (thickness * 0.5f);
+
+                for (int i = 0; i < segs; i++)
+                {
+                    float t0 = i / (float)segs;
+                    float t1 = (i + 1) / (float)segs;
+                    Vector3 a = Vector3.Lerp(p0, p1, t0) - Vector3.up * (sag * 4f * t0 * (1f - t0));
+                    Vector3 b = Vector3.Lerp(p0, p1, t1) - Vector3.up * (sag * 4f * t1 * (1f - t1));
+                    // Horizontal + vertical crossed ribbons so thin wires stay visible from every angle
+                    Quad(a - side, a + side, b + side, b - side, Vector3.up, 0.2f, 6);
+                    Quad(a + side, a - side, b - side, b + side, Vector3.down, 0.2f, 6);
+                    Vector3 vNorm = side.normalized;
+                    Quad(a - upOff, a + upOff, b + upOff, b - upOff, vNorm, 0.2f, 6);
+                    Quad(a + upOff, a - upOff, b - upOff, b + upOff, -vNorm, 0.2f, 6);
+                }
+            }
+
             public Mesh ToMesh(string name)
             {
                 var m = new Mesh { name = name };
                 m.SetVertices(V); m.SetNormals(N); m.SetUVs(0, UV);
-                m.subMeshCount = 6;
-                for (int s = 0; s < 6; s++) m.SetTriangles(T[s], s);
+                m.subMeshCount = 7;
+                for (int s = 0; s < 7; s++) m.SetTriangles(T[s], s);
                 m.RecalculateTangents();
                 m.RecalculateBounds();
                 return m;
@@ -835,6 +994,22 @@ namespace F1India.Track
                     mb.FlatRect(x, -6f, 5.2f, 0.24f, 0.05f, 0.5f, 1);
                     mb.FlatRect(x,  6f, 5.2f, 0.24f, 0.05f, 0.5f, 1);
                 }
+                // Authentic Indian overhead electrical lines along both sidewalks (3 parallel sagging cables per side + 2 cross-street drop wires)
+                float[] poleXs = { -70f, -52f, 0f, 52f, 70f };
+                foreach (float sideZ in new[] { -15.5f, 15.5f })
+                {
+                    for (int i = 0; i < poleXs.Length - 1; i++)
+                    {
+                        float x0 = poleXs[i], x1 = poleXs[i + 1];
+                        float sag = Mathf.Abs(x1 - x0) > 35f ? 0.65f : 0.28f;
+                        foreach (float zOff in new[] { -1.0f, 0.0f, 1.0f })
+                            mb.WireSpan(new Vector3(x0, 8.98f, sideZ + zOff), new Vector3(x1, 8.98f, sideZ + zOff), sag, 0.075f, 6);
+                        mb.WireSpan(new Vector3(x0, 7.98f, sideZ - 0.9f), new Vector3(x1, 7.98f, sideZ - 0.9f), sag * 1.15f, 0.075f, 6);
+                    }
+                }
+                // Two diagonal cross-street drop wires (high clearance > 7.8m over buses & trucks!)
+                mb.WireSpan(new Vector3(-52f, 8.85f, -15.5f), new Vector3(0f, 8.05f, 15.5f), 0.72f, 0.068f, 8);
+                mb.WireSpan(new Vector3(0f, 8.85f, -15.5f), new Vector3(52f, 8.05f, 15.5f), 0.68f, 0.068f, 8);
                 return new ArchetypeTemplate
                 {
                     GroundMesh = mb.ToMesh(name),
@@ -850,8 +1025,35 @@ namespace F1India.Track
                         new Vector3(-42f, 0.18f, -15.5f), new Vector3(0f, 0.18f, -15.5f), new Vector3(42f, 0.18f, -15.5f),
                         new Vector3(-42f, 0.18f,  15.5f), new Vector3(0f, 0.18f,  15.5f), new Vector3(42f, 0.18f,  15.5f),
                     },
-                    LampSpots = new[] { new Vector3(-28f, 0.18f, -16f), new Vector3(28f, 0.18f, 16f) },
-                    LampYaws = new[] { 0f, 180f },
+                    LampSpots = new[]
+                    {
+                        new Vector3(-50f, 0.18f, -15.8f), new Vector3(-10f, 0.18f, -15.8f), new Vector3(30f, 0.18f, -15.8f),
+                        new Vector3(-30f, 0.18f,  15.8f), new Vector3( 10f, 0.18f,  15.8f), new Vector3(50f, 0.18f,  15.8f),
+                    },
+                    LampYaws = new[] { 0f, 0f, 0f, 180f, 180f, 180f },
+                    PoleSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-52f, 0.18f, -15.5f), Yaw = 90f,  Scale = 1f },
+                        new PropSpot { Pos = new(  0f, 0.18f, -15.5f), Yaw = 90f,  Scale = 1f },
+                        new PropSpot { Pos = new( 52f, 0.18f,  15.5f), Yaw = 270f, Scale = 1f },
+                    },
+                    BillboardSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-20f, 0.18f,  23.5f), Yaw = 72f,  Scale = 1.0f,  Variant = 0 },
+                        new PropSpot { Pos = new( 22f, 0.18f, -23.5f), Yaw = 252f, Scale = 0.95f, Variant = 2 },
+                    },
+                    NeonSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-36f, 8.2f,  19.2f), Yaw = 78f,  Scale = 1.05f, Variant = 0 },
+                        new PropSpot { Pos = new( 36f, 11.2f, 18.2f), Yaw = 90f,  Scale = 1.05f, Variant = 2 },
+                        new PropSpot { Pos = new(-36f, 11.0f,-18.2f), Yaw = 270f, Scale = 1.05f, Variant = 3 },
+                        new PropSpot { Pos = new( 36f, 8.0f, -19.2f), Yaw = 258f, Scale = 1.05f, Variant = 1 },
+                    },
+                    StallSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-18f, 0.18f, -19.8f), Yaw = 0f,   Scale = 1.0f },
+                        new PropSpot { Pos = new( 18f, 0.18f,  19.8f), Yaw = 180f, Scale = 1.0f },
+                    },
                 };
             }
 
@@ -885,6 +1087,12 @@ namespace F1India.Track
                 mb.Ribbon(arr, rw, 0.02f, 0);
                 mb.Ribbon(arr, 0.24f, 0.06f, 1, dashes: true);
                 mb.Ribbon(arr, rw, 0.02f, 0, kerbs: true); // crisp red & white F1 apex kerbs!
+                // Corner sagging overhead wires framing the swept turn
+                mb.WireSpan(new Vector3(-16f, 8.9f, 52f), new Vector3(-16f, 8.9f, 16f), 0.52f, 0.07f, 6);
+                mb.WireSpan(new Vector3(-16f, 8.9f, 16f), new Vector3(16f, 8.9f, -16f), 0.62f, 0.07f, 6);
+                mb.WireSpan(new Vector3(16f, 8.9f, -16f), new Vector3(52f, 8.9f, -16f), 0.52f, 0.07f, 6);
+                mb.WireSpan(new Vector3(-16f, 8.1f, 52f), new Vector3(24f, 8.5f, 24f), 0.65f, 0.065f, 6);
+                mb.WireSpan(new Vector3(24f, 8.5f, 24f), new Vector3(52f, 8.1f, -16f), 0.65f, 0.065f, 6);
                 _templates[3] = new ArchetypeTemplate
                 {
                     GroundMesh = mb.ToMesh("Hyd_Tile_Corner90"),
@@ -900,8 +1108,26 @@ namespace F1India.Track
                         new Vector3(-18f, 0.05f, -18f), new Vector3(26f, 0.05f, 26f),
                         new Vector3(-17f, 0.05f,  52f), new Vector3(52f, 0.05f, -17f),
                     },
-                    LampSpots = new[] { new Vector3(-16f, 0.05f, 16f), new Vector3(16f, 0.05f, -16f) },
-                    LampYaws = new[] { 45f, 225f },
+                    LampSpots = new[]
+                    {
+                        new Vector3(-16f, 0.05f, 16f), new Vector3(16f, 0.05f, -16f),
+                        new Vector3(-16f, 0.05f, 50f), new Vector3(50f, 0.05f, -16f),
+                    },
+                    LampYaws = new[] { 45f, 225f, 90f, 0f },
+                    PoleSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-16f, 0.05f, 52f), Yaw = 0f,   Scale = 1f },
+                        new PropSpot { Pos = new( 52f, 0.05f,-16f), Yaw = 90f,  Scale = 1f },
+                    },
+                    BillboardSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-22f, 0.05f, -22f), Yaw = 45f, Scale = 1.0f, Variant = 1 },
+                    },
+                    NeonSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-22f, 9.5f, 18f), Yaw = 45f,  Scale = 1.0f, Variant = 2 },
+                        new PropSpot { Pos = new( 18f, 9.5f,-22f), Yaw = 225f, Scale = 1.0f, Variant = 1 },
+                    },
                 };
             }
 
@@ -928,6 +1154,14 @@ namespace F1India.Track
                 // F1 corner kerbs on the two inside NW & NE apexes
                 mb.FlatRect(-14f, 14f, 3.0f, 3.0f, 0.06f, 0.3f, 4);
                 mb.FlatRect( 14f, 14f, 3.0f, 3.0f, 0.06f, 0.3f, 5);
+                // Crisscrossed overhead junction wires (safe clearance > 7.8m)
+                mb.WireSpan(new Vector3(-70f, 8.9f, -15.5f), new Vector3(-16f, 8.9f, -15.5f), 0.55f, 0.075f, 6);
+                mb.WireSpan(new Vector3( 16f, 8.9f, -15.5f), new Vector3( 70f, 8.9f, -15.5f), 0.55f, 0.075f, 6);
+                mb.WireSpan(new Vector3(-16f, 8.9f, -15.5f), new Vector3( 16f, 8.9f, -15.5f), 0.42f, 0.075f, 6);
+                mb.WireSpan(new Vector3(-16f, 8.7f,  15.5f), new Vector3( 16f, 8.7f, -15.5f), 0.65f, 0.07f,  8);
+                mb.WireSpan(new Vector3( 16f, 8.7f,  15.5f), new Vector3(-16f, 8.7f, -15.5f), 0.65f, 0.07f,  8);
+                mb.WireSpan(new Vector3(-16f, 8.8f,  15.5f), new Vector3(-16f, 8.8f,  70f),   0.52f, 0.07f,  6);
+                mb.WireSpan(new Vector3( 16f, 8.8f,  15.5f), new Vector3( 16f, 8.8f,  70f),   0.52f, 0.07f,  6);
                 _templates[4] = new ArchetypeTemplate
                 {
                     GroundMesh = mb.ToMesh("Hyd_Tile_TJunction"),
@@ -943,8 +1177,36 @@ namespace F1India.Track
                         new Vector3(-36f, 0.18f, -16f), new Vector3(36f, 0.18f, -16f),
                         new Vector3(-22f, 0.18f,  16f), new Vector3(22f, 0.18f,  16f),
                     },
-                    LampSpots = new[] { new Vector3(-16f, 0.18f, 16f), new Vector3(16f, 0.18f, -16f) },
-                    LampYaws = new[] { 90f, 270f },
+                    LampSpots = new[]
+                    {
+                        new Vector3(-16f, 0.18f, 16f), new Vector3(16f, 0.18f, -16f),
+                        new Vector3(-48f, 0.18f,-16f), new Vector3(48f, 0.18f, -16f),
+                    },
+                    LampYaws = new[] { 90f, 270f, 0f, 0f },
+                    PoleSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-16f, 0.18f,  15.5f), Yaw = 0f,   Scale = 1f },
+                        new PropSpot { Pos = new( 16f, 0.18f, -15.5f), Yaw = 90f,  Scale = 1f },
+                    },
+                    BillboardSpots = new[]
+                    {
+                        new PropSpot { Pos = new(0f, 0.18f, -24f), Yaw = 180f, Scale = 1.05f, Variant = 0 },
+                    },
+                    NeonSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-24f, 8.8f,  24f), Yaw = 45f,  Scale = 1.05f, Variant = 0 },
+                        new PropSpot { Pos = new( 24f, 10.5f, 24f), Yaw = 315f, Scale = 1.0f,  Variant = 3 },
+                        new PropSpot { Pos = new(-32f, 9.0f, -22f), Yaw = 180f, Scale = 1.0f,  Variant = 1 },
+                    },
+                    SignalSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-14.5f, 0.18f,  14.5f), Yaw = 0f,   Scale = 1f },
+                        new PropSpot { Pos = new( 14.5f, 0.18f, -14.5f), Yaw = 180f, Scale = 1f },
+                    },
+                    StallSpots = new[]
+                    {
+                        new PropSpot { Pos = new( 26f, 0.18f, -19.8f), Yaw = 0f,   Scale = 1f },
+                    },
                 };
             }
 
@@ -969,6 +1231,17 @@ namespace F1India.Track
                 mb.FlatRect( 14f,  14f, 2.8f, 2.8f, 0.06f, 0.3f, 5);
                 mb.FlatRect(-14f, -14f, 2.8f, 2.8f, 0.06f, 0.3f, 5);
                 mb.FlatRect( 14f, -14f, 2.8f, 2.8f, 0.06f, 0.3f, 4);
+                // Classic Indian 4-way intersection overhead cable spiderweb (>7.8m clearance)
+                mb.WireSpan(new Vector3(-16f, 8.9f,  16f), new Vector3( 16f, 8.9f,  16f), 0.48f, 0.075f, 6);
+                mb.WireSpan(new Vector3(-16f, 8.9f, -16f), new Vector3( 16f, 8.9f, -16f), 0.48f, 0.075f, 6);
+                mb.WireSpan(new Vector3(-16f, 8.9f, -16f), new Vector3(-16f, 8.9f,  16f), 0.48f, 0.075f, 6);
+                mb.WireSpan(new Vector3( 16f, 8.9f, -16f), new Vector3( 16f, 8.9f,  16f), 0.48f, 0.075f, 6);
+                mb.WireSpan(new Vector3(-16f, 8.4f,  16f), new Vector3( 16f, 8.4f, -16f), 0.62f, 0.07f,  8);
+                mb.WireSpan(new Vector3( 16f, 8.4f,  16f), new Vector3(-16f, 8.4f, -16f), 0.62f, 0.07f,  8);
+                mb.WireSpan(new Vector3(-70f, 8.9f, -16f), new Vector3(-16f, 8.9f, -16f), 0.56f, 0.075f, 6);
+                mb.WireSpan(new Vector3( 16f, 8.9f, -16f), new Vector3( 70f, 8.9f, -16f), 0.56f, 0.075f, 6);
+                mb.WireSpan(new Vector3(-16f, 8.9f,  16f), new Vector3(-16f, 8.9f,  70f), 0.56f, 0.075f, 6);
+                mb.WireSpan(new Vector3( 16f, 8.9f, -70f), new Vector3( 16f, 8.9f, -16f), 0.56f, 0.075f, 6);
                 _templates[5] = new ArchetypeTemplate
                 {
                     GroundMesh = mb.ToMesh("Hyd_Tile_Cross4Way"),
@@ -984,8 +1257,34 @@ namespace F1India.Track
                         new Vector3(-22f, 0.05f,  22f), new Vector3(22f, 0.05f,  22f),
                         new Vector3(-22f, 0.05f, -22f), new Vector3(22f, 0.05f, -22f),
                     },
-                    LampSpots = new[] { new Vector3(-16f, 0.05f, 16f), new Vector3(16f, 0.05f, -16f) },
-                    LampYaws = new[] { 45f, 225f },
+                    LampSpots = new[]
+                    {
+                        new Vector3(-16f, 0.05f,  16f), new Vector3(16f, 0.05f, -16f),
+                        new Vector3( 16f, 0.05f,  16f), new Vector3(-16f, 0.05f,-16f),
+                    },
+                    LampYaws = new[] { 45f, 225f, 135f, 315f },
+                    PoleSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-16f, 0.05f, -16f), Yaw = 90f, Scale = 1f },
+                        new PropSpot { Pos = new( 16f, 0.05f,  16f), Yaw = 0f,  Scale = 1f },
+                    },
+                    BillboardSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-25f, 0.05f,  25f), Yaw = 45f,  Scale = 1.0f, Variant = 3 },
+                        new PropSpot { Pos = new( 25f, 0.05f, -25f), Yaw = 225f, Scale = 1.0f, Variant = 1 },
+                    },
+                    NeonSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-24f, 8.5f,  24f), Yaw = 45f,  Scale = 1.0f, Variant = 1 },
+                        new PropSpot { Pos = new( 24f, 11.0f, 24f), Yaw = 315f, Scale = 1.0f, Variant = 2 },
+                        new PropSpot { Pos = new(-24f, 11.0f,-24f), Yaw = 135f, Scale = 1.0f, Variant = 3 },
+                        new PropSpot { Pos = new( 24f, 8.5f, -24f), Yaw = 225f, Scale = 1.0f, Variant = 0 },
+                    },
+                    SignalSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-14.5f, 0.05f,  14.5f), Yaw = 0f,   Scale = 1f },
+                        new PropSpot { Pos = new( 14.5f, 0.05f, -14.5f), Yaw = 180f, Scale = 1f },
+                    },
                 };
             }
 
@@ -1020,10 +1319,15 @@ namespace F1India.Track
                         Vector3.up * 0.20f, Vector3.up, 0.14f, 2);
                 }
                 var treeRing = new List<Vector3>();
+                var rndLamps = new List<Vector3>();
+                var rndLampYaws = new List<float>();
                 for (int k = 0; k < 6; k++)
                 {
                     float a = k * Mathf.PI / 3f;
                     treeRing.Add(new Vector3(Mathf.Cos(a) * 13.0f, 0.20f, Mathf.Sin(a) * 13.0f));
+                    float la = a + 0.52f;
+                    rndLamps.Add(new Vector3(Mathf.Cos(la) * 32.5f, 0.05f, Mathf.Sin(la) * 32.5f));
+                    rndLampYaws.Add(-(la * Mathf.Rad2Deg) + 90f);
                 }
                 _templates[6] = new ArchetypeTemplate
                 {
@@ -1035,7 +1339,19 @@ namespace F1India.Track
                         new LotSlot { LocalPos = new(-48f, 0f, -48f), MaxXZ = 36f, Yaw = 225f, PreferTall = false },
                         new LotSlot { LocalPos = new( 48f, 0f, -48f), MaxXZ = 36f, Yaw = 315f, PreferTall = false },
                     },
-                    TreeSpots = treeRing.ToArray()
+                    TreeSpots = treeRing.ToArray(),
+                    LampSpots = rndLamps.ToArray(),
+                    LampYaws = rndLampYaws.ToArray(),
+                    BillboardSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-34f, 0.05f,  34f), Yaw = 45f,  Scale = 1.1f, Variant = 0 },
+                        new PropSpot { Pos = new( 34f, 0.05f, -34f), Yaw = 225f, Scale = 1.1f, Variant = 2 },
+                    },
+                    NeonSpots = new[]
+                    {
+                        new PropSpot { Pos = new( 34f, 10.5f, 34f), Yaw = 315f, Scale = 1.1f, Variant = 0 },
+                        new PropSpot { Pos = new(-34f, 10.5f,-34f), Yaw = 135f, Scale = 1.1f, Variant = 1 },
+                    },
                 };
             }
 
@@ -1086,6 +1402,7 @@ namespace F1India.Track
                     mb.Box(new Vector3(px, h * 0.5f,  7.2f), new Vector3(2.4f, h, 2.4f), 0.15f, 2);
                 }
 
+                float flyLampY = FlyoverHeight * 0.5f * (1f + Mathf.Cos(Mathf.PI * (32f / half))) + 0.85f;
                 _templates[7] = new ArchetypeTemplate
                 {
                     GroundMesh = mb.ToMesh("Hyd_Tile_Flyover"),
@@ -1102,8 +1419,23 @@ namespace F1India.Track
                         new Vector3(-36f, 0.05f,  20f), new Vector3(36f, 0.05f, -20f),
                         new Vector3(-36f, 0.05f, -20f), new Vector3(36f, 0.05f,  20f),
                     },
-                    LampSpots = new[] { new Vector3(-28f, 0.05f, -38f), new Vector3(28f, 0.05f, 38f) },
-                    LampYaws = new[] { 0f, 180f },
+                    LampSpots = new[]
+                    {
+                        new Vector3(-28f, 0.05f, -38f), new Vector3(28f, 0.05f, 38f),
+                        new Vector3(-32f, flyLampY, -10.8f), new Vector3(32f, flyLampY, -10.8f),
+                        new Vector3(-32f, flyLampY,  10.8f), new Vector3(32f, flyLampY,  10.8f),
+                    },
+                    LampYaws = new[] { 0f, 180f, 0f, 0f, 180f, 180f },
+                    BillboardSpots = new[]
+                    {
+                        new PropSpot { Pos = new(0f, 0.05f,  28f), Yaw = 0f,   Scale = 1.05f, Variant = 1 },
+                        new PropSpot { Pos = new(0f, 0.05f, -28f), Yaw = 180f, Scale = 1.05f, Variant = 3 },
+                    },
+                    NeonSpots = new[]
+                    {
+                        new PropSpot { Pos = new(-24f, 11.5f, 24f), Yaw = 0f,   Scale = 1.0f, Variant = 2 },
+                        new PropSpot { Pos = new( 24f, 11.5f,-24f), Yaw = 180f, Scale = 1.0f, Variant = 3 },
+                    },
                 };
             }
         }
