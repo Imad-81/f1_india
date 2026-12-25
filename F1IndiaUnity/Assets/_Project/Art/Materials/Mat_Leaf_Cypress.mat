@@ -35,7 +35,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _BumpScale: 0.9
-    - _Cutoff: 0.4
+    - _Cutoff: 0.24
     - _Metallic: 0
     - _SSSDistortion: 0.48
     - _SSSPower: 2.6

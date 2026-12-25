@@ -4,29 +4,36 @@ using UnityEngine;
 namespace F1India.Track
 {
     /// <summary>
-    /// Infinite, pooled, center-port modular street-circuit generator for Hyderabad City.
-    /// Every 140m x 140m tile exposes 4 exact road ports at N/S/E/W midpoints so all 5
-    /// archetypes connect seamlessly:
-    ///   0: Sweeping S-Curve / Chicane Boulevard (F1 red/white apex kerbs)
-    ///   1: Grand Hyderabad Roundabout Plaza (circular island, monument, palms, kerbs)
-    ///   2: Elevated Hyderabad Flyover / Overpass (smooth cosine ramp + underpass!)
-    ///   3: Twin 90-Degree High-Speed Sweepers (apex kerbs + central tower island)
-    ///   4: Urban Canyon Boulevard with Palm Median & DRS Boost Arch
+    /// Infinite, pooled, edge-consistent 3x3 macro-district procedural Hyderabad City generator.
+    /// Replaces wiggly curves with realistic long straight 4-lane boulevards, crisp swept 90-degree
+    /// urban corners with F1 apex kerbs, T-junctions, 4-way intersections, occasional elevated
+    /// flyovers and grand roundabouts, and solid dense 6-building skyscraper super-blocks.
+    ///
+    /// Mathematically guaranteed zero dead-ends and zero mismatched seams across the infinite grid.
     /// </summary>
     public class HyderabadCityGenerator : MonoBehaviour
     {
         public enum TileArchetype
         {
-            SCurve = 0,
-            Roundabout = 1,
-            Flyover = 2,
-            TwinSweeper = 3,
-            BoostBoulevard = 4
+            DenseBlock = 0,     // mask 0 (solid 6-building super-block)
+            Straight = 1,       // mask E+W (rot=0) or N+S (rot=1)
+            StraightBoost = 2,  // mask E+W (rot=0) or N+S (rot=1) with DRS Boost Arch
+            Corner90 = 3,       // mask N+E (rot 0..3) — straight entry, R=44m arc, straight exit
+            TJunction = 4,      // mask N+E+W (rot 0..3)
+            Cross4Way = 5,      // mask N+E+S+W
+            Roundabout = 6,     // mask N+E+S+W (grand monument roundabout)
+            Flyover = 7         // mask N+E+S+W (elevated cosine overpass + underpass)
         }
+
+        private const int DIR_N = 1;
+        private const int DIR_E = 2;
+        private const int DIR_S = 4;
+        private const int DIR_W = 8;
 
         [Header("Streaming Anchor")]
         public Transform Target;
-        public Vector3 CityOrigin = new Vector3(2040f, 0f, -213.55f);
+        // Origin positioned so macro-district (0,0) cell (0,1) West port aligns dead-center with NH-65 at (2040, 0, -143.55)!
+        public Vector3 CityOrigin = new Vector3(2040f, 0f, -353.55f);
 
         [Header("Grid & Density")]
         public float BlockSize = 140f;
@@ -65,7 +72,8 @@ namespace F1India.Track
         {
             public GameObject Root;
             public int Archetype;
-            public int RotSteps; // 0..3 (x90 deg)
+            public int RotSteps;
+            public int Mask;
             public List<PooledItem> Items;
         }
 
@@ -86,18 +94,39 @@ namespace F1India.Track
         private struct ArchetypeTemplate
         {
             public Mesh GroundMesh;
-            public Mesh FlyoverColliderMesh; // only for Flyover
+            public Mesh FlyoverColliderMesh;
             public LotSlot[] Lots;
             public Vector3[] TreeSpots;
+            public Vector3[] LampSpots;
+            public float[] LampYaws;
+        }
+
+        private struct MacroCellLayout
+        {
+            public int Mask;
+            public TileArchetype Arch;
+            public int RotSteps;
+        }
+
+        private struct MacroBlueprint
+        {
+            // h[lx, lz] connects (lx, lz) <-> (lx+1, lz) for lx in 0..1, lz in 0..2
+            // v[lx, lz] connects (lx, lz) <-> (lx, lz+1) for lx in 0..2, lz in 0..1
+            public bool[,] H;
+            public bool[,] V;
+            public int FlyoverLX, FlyoverLZ, FlyoverRot;       // -1 if none
+            public int RoundaboutLX, RoundaboutLZ;             // -1 if none
+            public int BoostLX, BoostLZ;                       // -1 if none
         }
 
         private readonly Dictionary<Vector2Int, ChunkState> _activeChunks = new Dictionary<Vector2Int, ChunkState>();
         private readonly Dictionary<GameObject, Stack<GameObject>> _pools = new Dictionary<GameObject, Stack<GameObject>>();
-        private readonly Stack<GameObject>[] _chunkPools = new Stack<GameObject>[5];
+        private readonly Stack<GameObject>[] _chunkPools = new Stack<GameObject>[8];
         private readonly List<Vector2Int> _toRecycle = new List<Vector2Int>();
         private readonly List<Vector2Int> _toSpawn = new List<Vector2Int>();
 
         private ArchetypeTemplate[] _templates;
+        private MacroBlueprint[] _blueprints;
         private Material[] _sharedMats;
         private Transform _chunkParent;
         private Transform _poolParent;
@@ -118,19 +147,20 @@ namespace F1India.Track
             _poolParent.SetParent(transform, false);
             _poolParent.gameObject.SetActive(false);
 
-            for (int i = 0; i < 5; i++) _chunkPools[i] = new Stack<GameObject>();
+            for (int i = 0; i < 8; i++) _chunkPools[i] = new Stack<GameObject>();
             _sharedMats = new[] { AsphaltMat, RoadLineMat, SidewalkMat, SidewalkMat, KerbRedMat, KerbWhiteMat };
+            BuildMacroBlueprints();
             BuildAllArchetypeTemplates();
         }
 
         private void Start()
         {
             ResolveTarget();
-            // Pre-seed the scenic NH-65 entry showcase corridor
+            // Pre-seed the scenic NH-65 gateway macro-district (0,0) + adjacent east block
             if (MinChunkX == 0)
             {
-                for (int cx = 0; cx <= 3; cx++)
-                    for (int cz = -2; cz <= 2; cz++)
+                for (int cx = 0; cx <= 4; cx++)
+                    for (int cz = -1; cz <= 3; cz++)
                         SpawnChunk(new Vector2Int(cx, cz));
             }
             if (Target != null)
@@ -156,7 +186,7 @@ namespace F1India.Track
             foreach (var kv in _activeChunks)
             {
                 Vector2Int c = kv.Key;
-                bool keepGateway = (MinChunkX == 0 && center.x < -1 && c.x >= 0 && c.x <= 3 && Mathf.Abs(c.y) <= 2);
+                bool keepGateway = (MinChunkX == 0 && center.x < -1 && c.x >= 0 && c.x <= 3 && c.y >= 0 && c.y <= 2);
                 if (!keepGateway && (Mathf.Abs(c.x - center.x) > recycleDist || Mathf.Abs(c.y - center.y) > recycleDist))
                     _toRecycle.Add(c);
             }
@@ -216,20 +246,29 @@ namespace F1India.Track
             return DistrictNames[GetDistrict(c.x, c.y)];
         }
 
-        /// <summary>Returns exact road surface height (smoothly tracks elevated flyover cosine ramp).</summary>
+        public bool HasRoadAt(Vector3 worldPos, bool alongX)
+        {
+            Vector2Int c = WorldToChunk(worldPos);
+            if (c.x < MinChunkX) return false;
+            var layout = GetChunkLayout(c.x, c.y);
+            if (alongX) return (layout.Mask & (DIR_E | DIR_W)) != 0;
+            return (layout.Mask & (DIR_N | DIR_S)) != 0;
+        }
+
         public float SampleRoadHeight(Vector3 worldPos)
         {
             Vector2Int coord = WorldToChunk(worldPos);
-            GetChunkLayout(coord.x, coord.y, out int arch, out int rotSteps);
-            if (arch != (int)TileArchetype.Flyover) return CityOrigin.y;
+            if (coord.x < MinChunkX) return CityOrigin.y;
+            var layout = GetChunkLayout(coord.x, coord.y);
+            if (layout.Arch != TileArchetype.Flyover) return CityOrigin.y;
 
             Vector3 center = new Vector3(
                 CityOrigin.x + (coord.x + 0.5f) * BlockSize,
                 CityOrigin.y,
                 CityOrigin.z + (coord.y + 0.5f) * BlockSize
             );
-            Vector3 local = Quaternion.Euler(0f, -rotSteps * 90f, 0f) * (worldPos - center);
-            if (Mathf.Abs(local.z) <= 10.5f)
+            Vector3 local = Quaternion.Euler(0f, -layout.RotSteps * 90f, 0f) * (worldPos - center);
+            if (Mathf.Abs(local.z) <= 10.8f)
             {
                 float u = Mathf.Clamp(local.x / (BlockSize * 0.5f), -1f, 1f);
                 return CityOrigin.y + FlyoverHeight * 0.5f * (1f + Mathf.Cos(Mathf.PI * u));
@@ -239,53 +278,191 @@ namespace F1India.Track
 
         private int GetDistrict(int cx, int cz)
         {
-            if (cx >= 0 && cx <= 3 && Mathf.Abs(cz) <= 1) return (cz == 0) ? 0 : 1;
-            int rx = Mathf.FloorToInt(cx / 3f);
-            int rz = Mathf.FloorToInt(cz / 3f);
-            return (int)(Hash(Seed ^ 0x51F2A3, rx, rz) % 4u);
+            int mx = Mathf.FloorToInt(cx / 3f);
+            int mz = Mathf.FloorToInt(cz / 3f);
+            if (mx == 0 && mz == 0) return 0; // Financial District straight off NH-65
+            return (int)(Hash(Seed ^ 0x51F2A3, mx, mz) % 4u);
         }
 
-        private void GetChunkLayout(int cx, int cz, out int arch, out int rotSteps)
+        // -------------------------------------------------------------------
+        // 6 Guaranteed Zero-Dead-End 3x3 Macro-District Blueprints
+        // -------------------------------------------------------------------
+        private static MacroBlueprint MakeBP(int[] hPairs, int[] vPairs,
+                                             int flyX = -1, int flyZ = -1, int flyRot = 0,
+                                             int rndX = -1, int rndZ = -1,
+                                             int bstX = -1, int bstZ = -1)
         {
-            // Curated thrilling entry sequence straight off NH-65!
-            if (cz == 0 && cx == 0) { arch = (int)TileArchetype.Flyover;        rotSteps = 0; return; }
-            if (cz == 0 && cx == 1) { arch = (int)TileArchetype.Roundabout;     rotSteps = 0; return; }
-            if (cz == 0 && cx == 2) { arch = (int)TileArchetype.SCurve;         rotSteps = 0; return; }
-            if (cz == 0 && cx == 3) { arch = (int)TileArchetype.BoostBoulevard; rotSteps = 0; return; }
-            if (cz == 0 && cx == 4) { arch = (int)TileArchetype.Flyover;        rotSteps = 0; return; }
+            var bp = new MacroBlueprint
+            {
+                H = new bool[2, 3],
+                V = new bool[3, 2],
+                FlyoverLX = flyX, FlyoverLZ = flyZ, FlyoverRot = flyRot,
+                RoundaboutLX = rndX, RoundaboutLZ = rndZ,
+                BoostLX = bstX, BoostLZ = bstZ,
+            };
+            for (int i = 0; i < hPairs.Length; i += 2) bp.H[hPairs[i], hPairs[i + 1]] = true;
+            for (int i = 0; i < vPairs.Length; i += 2) bp.V[vPairs[i], vPairs[i + 1]] = true;
+            return bp;
+        }
 
-            uint h = Hash(Seed ^ 0x2B97C1, cx, cz);
-            int roll = (int)(h % 100u);
-            if (roll < 26)      arch = (int)TileArchetype.SCurve;
-            else if (roll < 46) arch = (int)TileArchetype.Roundabout;
-            else if (roll < 64) arch = (int)TileArchetype.Flyover;
-            else if (roll < 82) arch = (int)TileArchetype.TwinSweeper;
-            else                arch = (int)TileArchetype.BoostBoulevard;
-            rotSteps = (int)((h >> 8) % 4u);
+        private void BuildMacroBlueprints()
+        {
+            _blueprints = new[]
+            {
+                // BP 0 (Gateway Showcase at (0,0)): Straight Boost -> Elevated Flyover -> Grand Roundabout + 90° bypasses!
+                MakeBP(
+                    hPairs: new[] { 0,1, 1,1,  1,0,  1,2 },
+                    vPairs: new[] { 1,0, 1,1,  2,0, 2,1 },
+                    flyX: 1, flyZ: 1, flyRot: 0,
+                    rndX: 2, rndZ: 1,
+                    bstX: 0, bstZ: 1
+                ),
+                // BP 1 (Skyscraper Core Perimeter Ring around central DenseBlock!)
+                MakeBP(
+                    hPairs: new[] { 0,0, 1,0,  0,2, 1,2 },
+                    vPairs: new[] { 0,0, 0,1,  2,0, 2,1 }
+                ),
+                // BP 2 (High-Speed Expressway Cross + 4 Massive Dense Super-Blocks!)
+                MakeBP(
+                    hPairs: new[] { 0,1, 1,1 },
+                    vPairs: new[] { 1,0, 1,1 },
+                    flyX: 1, flyZ: 1, flyRot: 0,
+                    bstX: 0, bstZ: 1
+                ),
+                // BP 3 (Full 3x3 Urban Avenue Grid + Central Grand Roundabout!)
+                MakeBP(
+                    hPairs: new[] { 0,0, 1,0,  0,1, 1,1,  0,2, 1,2 },
+                    vPairs: new[] { 0,0, 1,0, 2,0,  0,1, 1,1, 2,1 },
+                    rndX: 1, rndZ: 1,
+                    bstX: 0, bstZ: 1
+                ),
+                // BP 4 (Twin Parallel Straight Boulevards + Dense South Super-Blocks!)
+                MakeBP(
+                    hPairs: new[] { 0,1, 1,1,  0,2, 1,2 },
+                    vPairs: new[] { 0,1,  1,0, 1,1,  2,1 },
+                    bstX: 0, bstZ: 2
+                ),
+                // BP 5 (Staggered 90° Urban Corners + Cross-Avenue Expressway!)
+                MakeBP(
+                    hPairs: new[] { 0,0,  0,1, 1,1,  1,2 },
+                    vPairs: new[] { 0,0,  1,0, 1,1,  2,1 },
+                    flyX: 1, flyZ: 1, flyRot: 1
+                ),
+            };
+        }
+
+        private static int RotateMaskCW(int mask)
+        {
+            int m = 0;
+            if ((mask & DIR_N) != 0) m |= DIR_E;
+            if ((mask & DIR_E) != 0) m |= DIR_S;
+            if ((mask & DIR_S) != 0) m |= DIR_W;
+            if ((mask & DIR_W) != 0) m |= DIR_N;
+            return m;
+        }
+
+        private static void RotateLocalCoordCW(ref int lx, ref int lz)
+        {
+            // Rotate (lx, lz) in 0..2 clockwise around (1,1): (0,2)->(2,2)->(2,0)->(0,0)
+            int nx = lz;
+            int nz = 2 - lx;
+            lx = nx; lz = nz;
+        }
+
+        private MacroCellLayout GetChunkLayout(int cx, int cz)
+        {
+            int mx = Mathf.FloorToInt(cx / 3f);
+            int mz = Mathf.FloorToInt(cz / 3f);
+            int lx = cx - mx * 3;
+            int lz = cz - mz * 3;
+
+            int bpIdx, macroRot;
+            if (mx == 0 && mz == 0)
+            {
+                bpIdx = 0;
+                macroRot = 0;
+            }
+            else
+            {
+                uint h = Hash(Seed ^ 0x7A3D11, mx, mz);
+                bpIdx = (int)(h % (uint)_blueprints.Length);
+                macroRot = (int)((h >> 8) % 4u);
+            }
+
+            var bp = _blueprints[bpIdx];
+
+            // Inverse-rotate requested (lx, lz) back into unrotated blueprint space
+            int ulx = lx, ulz = lz;
+            int invSteps = (4 - macroRot) % 4;
+            for (int r = 0; r < invSteps; r++)
+                RotateLocalCoordCW(ref ulx, ref ulz);
+
+            // Compute exact unrotated 4-bit connectivity mask (internal edges + 4 mandatory outer ports!)
+            int mask = 0;
+            if (ulx > 0 && bp.H[ulx - 1, ulz]) mask |= DIR_W;
+            if (ulx < 2 && bp.H[ulx, ulz])     mask |= DIR_E;
+            if (ulz > 0 && bp.V[ulx, ulz - 1]) mask |= DIR_S;
+            if (ulz < 2 && bp.V[ulx, ulz])     mask |= DIR_N;
+
+            // Mandatory outer arterial ports connect seamlessly to every neighbor macro-district!
+            if (ulx == 0 && ulz == 1) mask |= DIR_W;
+            if (ulx == 2 && ulz == 1) mask |= DIR_E;
+            if (ulx == 1 && ulz == 0) mask |= DIR_S;
+            if (ulx == 1 && ulz == 2) mask |= DIR_N;
+
+            // Rotate mask forward by macroRot steps
+            for (int r = 0; r < macroRot; r++)
+                mask = RotateMaskCW(mask);
+
+            // Check special landmarks (only valid on exact matching masks!)
+            if (ulx == bp.FlyoverLX && ulz == bp.FlyoverLZ && mask == 15)
+                return new MacroCellLayout { Mask = mask, Arch = TileArchetype.Flyover, RotSteps = (bp.FlyoverRot + macroRot) % 2 };
+            if (ulx == bp.RoundaboutLX && ulz == bp.RoundaboutLZ && mask == 15)
+                return new MacroCellLayout { Mask = mask, Arch = TileArchetype.Roundabout, RotSteps = 0 };
+
+            bool wantBoost = (ulx == bp.BoostLX && ulz == bp.BoostLZ);
+
+            // Map final rotated 4-bit mask -> exact tile archetype & rotation
+            return mask switch
+            {
+                0  => new MacroCellLayout { Mask = mask, Arch = TileArchetype.DenseBlock, RotSteps = 0 },
+                10 => new MacroCellLayout { Mask = mask, Arch = wantBoost ? TileArchetype.StraightBoost : TileArchetype.Straight, RotSteps = 0 }, // E+W
+                5  => new MacroCellLayout { Mask = mask, Arch = wantBoost ? TileArchetype.StraightBoost : TileArchetype.Straight, RotSteps = 1 }, // N+S
+                3  => new MacroCellLayout { Mask = mask, Arch = TileArchetype.Corner90, RotSteps = 0 }, // N+E
+                6  => new MacroCellLayout { Mask = mask, Arch = TileArchetype.Corner90, RotSteps = 1 }, // E+S
+                12 => new MacroCellLayout { Mask = mask, Arch = TileArchetype.Corner90, RotSteps = 2 }, // S+W
+                9  => new MacroCellLayout { Mask = mask, Arch = TileArchetype.Corner90, RotSteps = 3 }, // W+N
+                11 => new MacroCellLayout { Mask = mask, Arch = TileArchetype.TJunction, RotSteps = 0 }, // N+E+W
+                7  => new MacroCellLayout { Mask = mask, Arch = TileArchetype.TJunction, RotSteps = 1 }, // N+E+S
+                14 => new MacroCellLayout { Mask = mask, Arch = TileArchetype.TJunction, RotSteps = 2 }, // E+S+W
+                13 => new MacroCellLayout { Mask = mask, Arch = TileArchetype.TJunction, RotSteps = 3 }, // N+S+W
+                15 => new MacroCellLayout { Mask = mask, Arch = TileArchetype.Cross4Way, RotSteps = 0 },
+                _  => new MacroCellLayout { Mask = mask, Arch = TileArchetype.DenseBlock, RotSteps = 0 },
+            };
         }
 
         private void SpawnChunk(Vector2Int coord)
         {
             if (_activeChunks.ContainsKey(coord)) return;
-            GetChunkLayout(coord.x, coord.y, out int arch, out int rotSteps);
+            var layout = GetChunkLayout(coord.x, coord.y);
+            int arch = (int)layout.Arch;
 
             GameObject root = AcquireChunkRoot(arch);
-            root.name = arch == (int)TileArchetype.Flyover
+            root.name = layout.Arch == TileArchetype.Flyover
                 ? $"Hyderabad_Flyover_{coord.x}_{coord.y}"
                 : $"Hyderabad_CityRoad_{coord.x}_{coord.y}";
-            Vector3 center = new Vector3(
+            root.transform.position = new Vector3(
                 CityOrigin.x + (coord.x + 0.5f) * BlockSize,
                 CityOrigin.y,
                 CityOrigin.z + (coord.y + 0.5f) * BlockSize
             );
-            root.transform.position = center;
-            root.transform.rotation = Quaternion.Euler(0f, rotSteps * 90f, 0f);
+            root.transform.rotation = Quaternion.Euler(0f, layout.RotSteps * 90f, 0f);
             root.transform.SetParent(_chunkParent, false);
             root.SetActive(true);
 
             var items = new List<PooledItem>(20);
             PopulateChunk(coord, arch, root.transform, items);
-            _activeChunks[coord] = new ChunkState { Root = root, Archetype = arch, RotSteps = rotSteps, Items = items };
+            _activeChunks[coord] = new ChunkState { Root = root, Archetype = arch, RotSteps = layout.RotSteps, Mask = layout.Mask, Items = items };
         }
 
         private void RecycleChunk(Vector2Int coord)
@@ -336,12 +513,10 @@ namespace F1India.Track
                 : UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = true;
 
-            // Smooth flat ground collider for lower city plane
             var bc = go.AddComponent<BoxCollider>();
             bc.size = new Vector3(BlockSize, 0.4f, BlockSize);
             bc.center = new Vector3(0f, -0.2f, 0f);
 
-            // Smooth curved MeshCollider for elevated Flyover deck!
             if (tpl.FlyoverColliderMesh != null)
             {
                 var deckGo = new GameObject("Hyderabad_Flyover_Deck");
@@ -360,18 +535,14 @@ namespace F1India.Track
                 stack = new Stack<GameObject>();
                 _pools[prefab] = stack;
             }
-            GameObject inst;
             if (stack.Count > 0)
             {
-                inst = stack.Pop();
+                var inst = stack.Pop();
                 inst.transform.SetParent(parent, false);
                 inst.SetActive(true);
+                return inst;
             }
-            else
-            {
-                inst = Instantiate(prefab, parent);
-            }
-            return inst;
+            return Instantiate(prefab, parent);
         }
 
         private void PopulateChunk(Vector2Int coord, int arch, Transform root, List<PooledItem> items)
@@ -386,16 +557,14 @@ namespace F1India.Track
                 return (h & 0x00FFFFFFu) / 16777215f;
             }
 
-            // Place skyscrapers & urban buildings on archetype-safe lots!
             for (int i = 0; i < tpl.Lots.Length; i++)
             {
                 var lot = tpl.Lots[i];
                 GameObject pf = PickBuildingPrefab(district, lot.PreferTall, Next01(), Next01());
                 if (pf == null) continue;
 
-                float scXZ = Mathf.Lerp(lot.MaxXZ * 0.78f, lot.MaxXZ, Next01()) / 38f;
-                scXZ = Mathf.Clamp(scXZ, 0.65f, 1.15f);
-                float scY = lot.PreferTall ? Mathf.Lerp(0.95f, 1.38f, Next01()) : Mathf.Lerp(0.80f, 1.18f, Next01());
+                float scXZ = Mathf.Clamp(Mathf.Lerp(lot.MaxXZ * 0.78f, lot.MaxXZ, Next01()) / 38f, 0.62f, 1.12f);
+                float scY = lot.PreferTall ? Mathf.Lerp(0.95f, 1.40f, Next01()) : Mathf.Lerp(0.80f, 1.20f, Next01());
 
                 var inst = AcquirePrefab(pf, root);
                 inst.transform.localPosition = lot.LocalPos;
@@ -405,7 +574,6 @@ namespace F1India.Track
                 ActiveBuildingCount++;
             }
 
-            // Archetype signature props!
             if (arch == (int)TileArchetype.Roundabout && RoundaboutMonumentPrefab != null)
             {
                 var mon = AcquirePrefab(RoundaboutMonumentPrefab, root);
@@ -414,10 +582,11 @@ namespace F1India.Track
                 mon.transform.localScale = Vector3.one;
                 items.Add(new PooledItem { PrefabKey = RoundaboutMonumentPrefab, Instance = mon });
             }
-            if (arch == (int)TileArchetype.BoostBoulevard && BoostArchPrefab != null)
+
+            if (arch == (int)TileArchetype.StraightBoost && BoostArchPrefab != null)
             {
                 var gate = AcquirePrefab(BoostArchPrefab, root);
-                gate.transform.localPosition = new Vector3(0f, 0f, 0f);
+                gate.transform.localPosition = Vector3.zero;
                 gate.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
                 gate.transform.localScale = Vector3.one;
                 if (gate.GetComponent<HyderabadBoostGate>() == null)
@@ -431,7 +600,6 @@ namespace F1India.Track
                 items.Add(new PooledItem { PrefabKey = BoostArchPrefab, Instance = gate });
             }
 
-            // Sidewalk trees (palms, neem, cypress) + flowering bougainvillea
             if (StreetTreePrefabs != null && StreetTreePrefabs.Length > 0 && tpl.TreeSpots != null)
             {
                 for (int i = 0; i < tpl.TreeSpots.Length; i++)
@@ -441,10 +609,11 @@ namespace F1India.Track
                     var inst = AcquirePrefab(tp, root);
                     inst.transform.localPosition = tpl.TreeSpots[i];
                     inst.transform.localRotation = Quaternion.Euler(0f, Next01() * 360f, 0f);
-                    inst.transform.localScale = Vector3.one * Mathf.Lerp(0.86f, 1.18f, Next01());
+                    inst.transform.localScale = Vector3.one * Mathf.Lerp(0.85f, 1.18f, Next01());
                     items.Add(new PooledItem { PrefabKey = tp, Instance = inst });
                 }
             }
+
             if (arch == (int)TileArchetype.Roundabout && BougainvilleaPrefab != null)
             {
                 for (int k = 0; k < 6; k++)
@@ -457,21 +626,16 @@ namespace F1India.Track
                     items.Add(new PooledItem { PrefabKey = BougainvilleaPrefab, Instance = b });
                 }
             }
-            if (StreetLampPrefab != null)
+
+            if (StreetLampPrefab != null && tpl.LampSpots != null)
             {
-                Vector3[] lampPos = arch == (int)TileArchetype.Flyover
-                    ? new[] { new Vector3(-28f, 0.18f, -38f), new Vector3(28f, 0.18f, 38f) }
-                    : new[] { new Vector3(-16f, 0.18f, -16f), new Vector3(16f, 0.18f, 16f) };
-                if (arch != (int)TileArchetype.Roundabout)
+                for (int i = 0; i < tpl.LampSpots.Length; i++)
                 {
-                    for (int i = 0; i < lampPos.Length; i++)
-                    {
-                        var l = AcquirePrefab(StreetLampPrefab, root);
-                        l.transform.localPosition = lampPos[i];
-                        l.transform.localRotation = Quaternion.Euler(0f, i * 180f, 0f);
-                        l.transform.localScale = Vector3.one;
-                        items.Add(new PooledItem { PrefabKey = StreetLampPrefab, Instance = l });
-                    }
+                    var l = AcquirePrefab(StreetLampPrefab, root);
+                    l.transform.localPosition = tpl.LampSpots[i];
+                    l.transform.localRotation = Quaternion.Euler(0f, tpl.LampYaws[i], 0f);
+                    l.transform.localScale = Vector3.one;
+                    items.Add(new PooledItem { PrefabKey = StreetLampPrefab, Instance = l });
                 }
             }
         }
@@ -501,7 +665,7 @@ namespace F1India.Track
         }
 
         // -------------------------------------------------------------------
-        // Shared Procedural Mesh Builder for All 5 Modular Street-Circuit Tiles
+        // Shared Procedural Mesh Builder (Auto-Winding + Smooth Mitered Ribbons)
         // -------------------------------------------------------------------
         private sealed class MeshBuilder
         {
@@ -549,11 +713,20 @@ namespace F1India.Track
                 Quad(new(cx + hx, cy - hy, cz - hz), new(cx + hx, cy - hy, cz + hz), new(cx + hx, cy + hy, cz + hz), new(cx + hx, cy + hy, cz - hz), Vector3.right, uvScale, sub);
             }
 
-            public void Ribbon(Vector3[] pts, float halfWidth, float yOff, int sub, bool dashes = false, bool kerbs = false, bool skipCenterCross = false)
+            public void Zebra(float cx, float cz, bool alongX, float roadWidth, float y)
+            {
+                for (int k = -3; k <= 3; k++)
+                {
+                    float off = k * 3.0f;
+                    if (alongX) FlatRect(cx, cz + off, 3.6f, 1.1f, y, 0.4f, 1);
+                    else        FlatRect(cx + off, cz, 1.1f, 3.6f, y, 0.4f, 1);
+                }
+            }
+
+            public void Ribbon(Vector3[] pts, float halfWidth, float yOff, int sub, bool dashes = false, bool kerbs = false)
             {
                 int n = pts.Length;
                 if (n < 2) return;
-                // Compute smooth averaged right vector at each station so curved roads have zero seam gaps!
                 var rights = new Vector3[n];
                 for (int i = 0; i < n; i++)
                 {
@@ -570,7 +743,6 @@ namespace F1India.Track
                 {
                     if (dashes && (i % 2 == 1)) continue;
                     Vector3 p0 = pts[i], p1 = pts[i + 1];
-                    if (skipCenterCross && Mathf.Abs((p0.x + p1.x) * 0.5f) < 14.5f && Mathf.Abs((p0.z + p1.z) * 0.5f) < 14.5f) continue;
                     Vector3 r0 = rights[i], r1 = rights[i + 1];
                     Vector3 up = Vector3.Cross(p1 - p0, r0).normalized;
                     if (up.y < 0f) up = -up;
@@ -611,66 +783,220 @@ namespace F1India.Track
 
         private void BuildAllArchetypeTemplates()
         {
-            _templates = new ArchetypeTemplate[5];
+            _templates = new ArchetypeTemplate[8];
             float half = BlockSize * 0.5f;   // 70m
             float rw = RoadWidth * 0.5f;     // 12m
 
-            // --- 0: Sweeping S-Curve / Chicane Boulevard ---
+            // --- 0: DenseBlock (solid 6-building metropolitan super-block) ---
             {
                 var mb = new MeshBuilder();
-                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.08f, 0.12f, 3); // urban plaza base
-                // Sweeping S-curve West(-70,0) -> East(+70,0) with +-20m lateral chicane swing!
-                var ew = new Vector3[25];
-                for (int i = 0; i <= 24; i++)
-                {
-                    float u = (i / 24f) * 2f - 1f;
-                    float x = u * half;
-                    float z = Mathf.Sin(u * Mathf.PI) * 19f * (1f - u * u * 0.35f);
-                    ew[i] = new Vector3(x, 0f, z);
-                }
-                // Cross sweeping avenue South(0,-70) -> North(0,+70)
-                var ns = new Vector3[25];
-                for (int i = 0; i <= 24; i++)
-                {
-                    float u = (i / 24f) * 2f - 1f;
-                    float z = u * half;
-                    float x = -Mathf.Sin(u * Mathf.PI) * 15f * (1f - u * u * 0.35f);
-                    ns[i] = new Vector3(x, 0f, z);
-                }
-                mb.Ribbon(ew, rw, 0.02f, 0);
-                mb.Ribbon(ns, rw, 0.025f, 0);
-                mb.Ribbon(ew, 0.22f, 0.06f, 1, dashes: true, skipCenterCross: true);
-                mb.Ribbon(ns, 0.22f, 0.06f, 1, dashes: true, skipCenterCross: true);
-                mb.Ribbon(ew, rw, 0.02f, 0, kerbs: true, skipCenterCross: true);
-                mb.Ribbon(ns, rw, 0.02f, 0, kerbs: true, skipCenterCross: true);
+                mb.FlatRect(0f, 0f, BlockSize, BlockSize, 0.16f, 0.12f, 3);
+                // Clean raised curb border around super-block
+                mb.Box(new(0f, 0.09f, -half + 1.5f), new(BlockSize, 0.18f, 3f), 0.14f, 2);
+                mb.Box(new(0f, 0.09f,  half - 1.5f), new(BlockSize, 0.18f, 3f), 0.14f, 2);
+                mb.Box(new(-half + 1.5f, 0.09f, 0f), new(3f, 0.18f, BlockSize - 6f), 0.14f, 2);
+                mb.Box(new( half - 1.5f, 0.09f, 0f), new(3f, 0.18f, BlockSize - 6f), 0.14f, 2);
                 _templates[0] = new ArchetypeTemplate
                 {
-                    GroundMesh = mb.ToMesh("Hyd_Tile_SCurve"),
+                    GroundMesh = mb.ToMesh("Hyd_Tile_DenseBlock"),
                     Lots = new[]
                     {
-                        new LotSlot { LocalPos = new(-46f, 0f,  46f), MaxXZ = 36f, Yaw = 0f,   PreferTall = true  },
-                        new LotSlot { LocalPos = new( 46f, 0f,  46f), MaxXZ = 36f, Yaw = 90f,  PreferTall = false },
-                        new LotSlot { LocalPos = new(-46f, 0f, -46f), MaxXZ = 36f, Yaw = 180f, PreferTall = false },
-                        new LotSlot { LocalPos = new( 46f, 0f, -46f), MaxXZ = 36f, Yaw = 270f, PreferTall = true  },
+                        new LotSlot { LocalPos = new(-40f, 0.16f,  36f), MaxXZ = 32f, Yaw = 0f,   PreferTall = true  },
+                        new LotSlot { LocalPos = new(  0f, 0.16f,  36f), MaxXZ = 32f, Yaw = 90f,  PreferTall = true  },
+                        new LotSlot { LocalPos = new( 40f, 0.16f,  36f), MaxXZ = 32f, Yaw = 180f, PreferTall = false },
+                        new LotSlot { LocalPos = new(-40f, 0.16f, -36f), MaxXZ = 32f, Yaw = 90f,  PreferTall = false },
+                        new LotSlot { LocalPos = new(  0f, 0.16f, -36f), MaxXZ = 32f, Yaw = 0f,   PreferTall = true  },
+                        new LotSlot { LocalPos = new( 40f, 0.16f, -36f), MaxXZ = 32f, Yaw = 270f, PreferTall = false },
                     },
                     TreeSpots = new[]
                     {
-                        new Vector3(-28f, 0.05f, 34f), new Vector3(28f, 0.05f, -34f),
-                        new Vector3(-34f, 0.05f, -28f), new Vector3(34f, 0.05f, 28f),
+                        new Vector3(-20f, 0.18f, 0f), new Vector3(20f, 0.18f, 0f),
+                        new Vector3(-62f, 0.18f, 0f), new Vector3(62f, 0.18f, 0f),
                     }
                 };
             }
 
-            // --- 1: Grand Hyderabad Roundabout Plaza ---
+            // Helper for Straight & StraightBoost (base = E+W along X)
+            ArchetypeTemplate BuildStraight(string name)
             {
                 var mb = new MeshBuilder();
-                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.02f, 0.12f, 3);
-                // 4 straight approach avenues leading smoothly into the roundabout ring
-                mb.FlatRect(-46f, 0f, 48f, RoadWidth, 0.01f, 0.08f, 0);
-                mb.FlatRect( 46f, 0f, 48f, RoadWidth, 0.01f, 0.08f, 0);
-                mb.FlatRect(0f, -46f, RoadWidth, 48f, 0.01f, 0.08f, 0);
-                mb.FlatRect(0f,  46f, RoadWidth, 48f, 0.01f, 0.08f, 0);
-                // Wide circular asphalt ring (R_in=17m, R_out=31m)
+                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.06f, 0.12f, 3);
+                mb.FlatRect(0f, 0f, BlockSize, RoadWidth, 0.02f, 0.08f, 0);
+                // Crisp raised sidewalks hugging both sides of the 4-lane boulevard
+                mb.Box(new(0f, 0.09f, -(rw + 4f)), new(BlockSize, 0.18f, 8f), 0.15f, 2);
+                mb.Box(new(0f, 0.09f,  (rw + 4f)), new(BlockSize, 0.18f, 8f), 0.15f, 2);
+                // Solid double center line + dashed lane dividers + edge lines
+                mb.FlatRect(0f, -0.35f, BlockSize, 0.24f, 0.05f, 0.5f, 1);
+                mb.FlatRect(0f,  0.35f, BlockSize, 0.24f, 0.05f, 0.5f, 1);
+                mb.FlatRect(0f, -rw + 0.45f, BlockSize, 0.28f, 0.05f, 0.5f, 1);
+                mb.FlatRect(0f,  rw - 0.45f, BlockSize, 0.28f, 0.05f, 0.5f, 1);
+                for (float x = -60f; x <= 60f; x += 12f)
+                {
+                    mb.FlatRect(x, -6f, 5.2f, 0.24f, 0.05f, 0.5f, 1);
+                    mb.FlatRect(x,  6f, 5.2f, 0.24f, 0.05f, 0.5f, 1);
+                }
+                return new ArchetypeTemplate
+                {
+                    GroundMesh = mb.ToMesh(name),
+                    Lots = new[]
+                    {
+                        new LotSlot { LocalPos = new(-36f, 0f,  42f), MaxXZ = 38f, Yaw = 0f,   PreferTall = true  },
+                        new LotSlot { LocalPos = new( 36f, 0f,  42f), MaxXZ = 38f, Yaw = 90f,  PreferTall = false },
+                        new LotSlot { LocalPos = new(-36f, 0f, -42f), MaxXZ = 38f, Yaw = 180f, PreferTall = false },
+                        new LotSlot { LocalPos = new( 36f, 0f, -42f), MaxXZ = 38f, Yaw = 270f, PreferTall = true  },
+                    },
+                    TreeSpots = new[]
+                    {
+                        new Vector3(-42f, 0.18f, -15.5f), new Vector3(0f, 0.18f, -15.5f), new Vector3(42f, 0.18f, -15.5f),
+                        new Vector3(-42f, 0.18f,  15.5f), new Vector3(0f, 0.18f,  15.5f), new Vector3(42f, 0.18f,  15.5f),
+                    },
+                    LampSpots = new[] { new Vector3(-28f, 0.18f, -16f), new Vector3(28f, 0.18f, 16f) },
+                    LampYaws = new[] { 0f, 180f },
+                };
+            }
+
+            // --- 1: Straight ---
+            _templates[1] = BuildStraight("Hyd_Tile_Straight");
+            // --- 2: StraightBoost ---
+            _templates[2] = BuildStraight("Hyd_Tile_StraightBoost");
+
+            // --- 3: Corner90 (mask = N+E: straight from (0,+70) -> smooth R=44m arc -> straight to (+70,0)) ---
+            {
+                var mb = new MeshBuilder();
+                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.06f, 0.12f, 3);
+                var pts = new List<Vector3>();
+                // Straight entry from N port (0, +70) down to (0, +44)
+                pts.Add(new Vector3(0f, 0f, 70f));
+                pts.Add(new Vector3(0f, 0f, 57f));
+                pts.Add(new Vector3(0f, 0f, 44f));
+                // Smooth R=44m 90-degree quarter-circle arc around (44, 44)
+                const int arcSegs = 16;
+                for (int i = 1; i < arcSegs; i++)
+                {
+                    float a = Mathf.PI + (i / (float)arcSegs) * (Mathf.PI * 0.5f);
+                    pts.Add(new Vector3(44f + Mathf.Cos(a) * 44f, 0f, 44f + Mathf.Sin(a) * 44f));
+                }
+                // Straight exit from (44, 0) out to E port (+70, 0)
+                pts.Add(new Vector3(44f, 0f, 0f));
+                pts.Add(new Vector3(57f, 0f, 0f));
+                pts.Add(new Vector3(70f, 0f, 0f));
+
+                var arr = pts.ToArray();
+                mb.Ribbon(arr, rw, 0.02f, 0);
+                mb.Ribbon(arr, 0.24f, 0.06f, 1, dashes: true);
+                mb.Ribbon(arr, rw, 0.02f, 0, kerbs: true); // crisp red & white F1 apex kerbs!
+                _templates[3] = new ArchetypeTemplate
+                {
+                    GroundMesh = mb.ToMesh("Hyd_Tile_Corner90"),
+                    Lots = new[]
+                    {
+                        new LotSlot { LocalPos = new(-40f, 0f, -40f), MaxXZ = 38f, Yaw = 45f,  PreferTall = true  },
+                        new LotSlot { LocalPos = new(-44f, 0f,  26f), MaxXZ = 34f, Yaw = 0f,   PreferTall = false },
+                        new LotSlot { LocalPos = new( 26f, 0f, -44f), MaxXZ = 34f, Yaw = 90f,  PreferTall = false },
+                        new LotSlot { LocalPos = new( 48f, 0f,  48f), MaxXZ = 32f, Yaw = 225f, PreferTall = true  },
+                    },
+                    TreeSpots = new[]
+                    {
+                        new Vector3(-18f, 0.05f, -18f), new Vector3(26f, 0.05f, 26f),
+                        new Vector3(-17f, 0.05f,  52f), new Vector3(52f, 0.05f, -17f),
+                    },
+                    LampSpots = new[] { new Vector3(-16f, 0.05f, 16f), new Vector3(16f, 0.05f, -16f) },
+                    LampYaws = new[] { 45f, 225f },
+                };
+            }
+
+            // --- 4: TJunction (mask = N+E+W: straight E<->W + straight N stem) ---
+            {
+                var mb = new MeshBuilder();
+                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.06f, 0.12f, 3);
+                mb.FlatRect(0f, 0f, BlockSize, RoadWidth, 0.02f, 0.08f, 0);
+                mb.FlatRect(0f, 35f, RoadWidth, 70f, 0.025f, 0.08f, 0);
+                // Sidewalk framing the solid south side & NW/NE corners
+                mb.Box(new(0f, 0.09f, -(rw + 4f)), new(BlockSize, 0.18f, 8f), 0.15f, 2);
+                mb.Box(new(-41f, 0.09f,  (rw + 4f)), new(58f, 0.18f, 8f), 0.15f, 2);
+                mb.Box(new( 41f, 0.09f,  (rw + 4f)), new(58f, 0.18f, 8f), 0.15f, 2);
+                // Zebra crosswalks on all 3 arms + dashed dividers
+                mb.Zebra(-16f, 0f, true, RoadWidth, 0.055f);
+                mb.Zebra( 16f, 0f, true, RoadWidth, 0.055f);
+                mb.Zebra(0f, 16f, false, RoadWidth, 0.055f);
+                for (float s = 26f; s <= 62f; s += 12f)
+                {
+                    mb.FlatRect(-s, 0f, 5.5f, 0.28f, 0.055f, 0.5f, 1);
+                    mb.FlatRect( s, 0f, 5.5f, 0.28f, 0.055f, 0.5f, 1);
+                    mb.FlatRect(0f, s, 0.28f, 5.5f, 0.055f, 0.5f, 1);
+                }
+                // F1 corner kerbs on the two inside NW & NE apexes
+                mb.FlatRect(-14f, 14f, 3.0f, 3.0f, 0.06f, 0.3f, 4);
+                mb.FlatRect( 14f, 14f, 3.0f, 3.0f, 0.06f, 0.3f, 5);
+                _templates[4] = new ArchetypeTemplate
+                {
+                    GroundMesh = mb.ToMesh("Hyd_Tile_TJunction"),
+                    Lots = new[]
+                    {
+                        new LotSlot { LocalPos = new(-36f, 0f, -42f), MaxXZ = 36f, Yaw = 180f, PreferTall = true  },
+                        new LotSlot { LocalPos = new( 36f, 0f, -42f), MaxXZ = 36f, Yaw = 180f, PreferTall = false },
+                        new LotSlot { LocalPos = new(-42f, 0f,  42f), MaxXZ = 36f, Yaw = 0f,   PreferTall = false },
+                        new LotSlot { LocalPos = new( 42f, 0f,  42f), MaxXZ = 36f, Yaw = 90f,  PreferTall = true  },
+                    },
+                    TreeSpots = new[]
+                    {
+                        new Vector3(-36f, 0.18f, -16f), new Vector3(36f, 0.18f, -16f),
+                        new Vector3(-22f, 0.18f,  16f), new Vector3(22f, 0.18f,  16f),
+                    },
+                    LampSpots = new[] { new Vector3(-16f, 0.18f, 16f), new Vector3(16f, 0.18f, -16f) },
+                    LampYaws = new[] { 90f, 270f },
+                };
+            }
+
+            // --- 5: Cross4Way (mask = N+E+S+W clean urban intersection) ---
+            {
+                var mb = new MeshBuilder();
+                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.06f, 0.12f, 3);
+                mb.FlatRect(0f, 0f, BlockSize, RoadWidth, 0.02f, 0.08f, 0);
+                mb.FlatRect(0f, 0f, RoadWidth, BlockSize, 0.025f, 0.08f, 0);
+                mb.Zebra(-16f, 0f, true, RoadWidth, 0.055f);
+                mb.Zebra( 16f, 0f, true, RoadWidth, 0.055f);
+                mb.Zebra(0f, -16f, false, RoadWidth, 0.055f);
+                mb.Zebra(0f,  16f, false, RoadWidth, 0.055f);
+                for (float s = 26f; s <= 62f; s += 12f)
+                {
+                    mb.FlatRect(-s, 0f, 5.5f, 0.28f, 0.055f, 0.5f, 1);
+                    mb.FlatRect( s, 0f, 5.5f, 0.28f, 0.055f, 0.5f, 1);
+                    mb.FlatRect(0f, -s, 0.28f, 5.5f, 0.055f, 0.5f, 1);
+                    mb.FlatRect(0f,  s, 0.28f, 5.5f, 0.055f, 0.5f, 1);
+                }
+                mb.FlatRect(-14f,  14f, 2.8f, 2.8f, 0.06f, 0.3f, 4);
+                mb.FlatRect( 14f,  14f, 2.8f, 2.8f, 0.06f, 0.3f, 5);
+                mb.FlatRect(-14f, -14f, 2.8f, 2.8f, 0.06f, 0.3f, 5);
+                mb.FlatRect( 14f, -14f, 2.8f, 2.8f, 0.06f, 0.3f, 4);
+                _templates[5] = new ArchetypeTemplate
+                {
+                    GroundMesh = mb.ToMesh("Hyd_Tile_Cross4Way"),
+                    Lots = new[]
+                    {
+                        new LotSlot { LocalPos = new(-42f, 0f,  42f), MaxXZ = 36f, Yaw = 0f,   PreferTall = true  },
+                        new LotSlot { LocalPos = new( 42f, 0f,  42f), MaxXZ = 36f, Yaw = 90f,  PreferTall = false },
+                        new LotSlot { LocalPos = new(-42f, 0f, -42f), MaxXZ = 36f, Yaw = 180f, PreferTall = false },
+                        new LotSlot { LocalPos = new( 42f, 0f, -42f), MaxXZ = 36f, Yaw = 270f, PreferTall = true  },
+                    },
+                    TreeSpots = new[]
+                    {
+                        new Vector3(-22f, 0.05f,  22f), new Vector3(22f, 0.05f,  22f),
+                        new Vector3(-22f, 0.05f, -22f), new Vector3(22f, 0.05f, -22f),
+                    },
+                    LampSpots = new[] { new Vector3(-16f, 0.05f, 16f), new Vector3(16f, 0.05f, -16f) },
+                    LampYaws = new[] { 45f, 225f },
+                };
+            }
+
+            // --- 6: Roundabout (mask = N+E+S+W Grand Hyderabad monument roundabout) ---
+            {
+                var mb = new MeshBuilder();
+                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.06f, 0.12f, 3);
+                mb.FlatRect(-46f, 0f, 48f, RoadWidth, 0.02f, 0.08f, 0);
+                mb.FlatRect( 46f, 0f, 48f, RoadWidth, 0.02f, 0.08f, 0);
+                mb.FlatRect(0f, -46f, RoadWidth, 48f, 0.02f, 0.08f, 0);
+                mb.FlatRect(0f,  46f, RoadWidth, 48f, 0.02f, 0.08f, 0);
                 const int segs = 32;
                 var ringPts = new Vector3[segs + 1];
                 var innerKerb = new Vector3[segs + 1];
@@ -680,11 +1006,9 @@ namespace F1India.Track
                     ringPts[i] = new Vector3(Mathf.Cos(a) * 24f, 0f, Mathf.Sin(a) * 24f);
                     innerKerb[i] = new Vector3(Mathf.Cos(a) * 16.5f, 0f, Mathf.Sin(a) * 16.5f);
                 }
-                mb.Ribbon(ringPts, 7.5f, 0.012f, 0);
-                mb.Ribbon(ringPts, 0.22f, 0.04f, 1, dashes: true);
-                mb.Ribbon(innerKerb, 0.2f, 0.03f, 0, kerbs: true);
-                // Central raised granite monument island
-                var islandPts = new Vector3[segs + 1];
+                mb.Ribbon(ringPts, 7.5f, 0.025f, 0);
+                mb.Ribbon(ringPts, 0.22f, 0.06f, 1, dashes: true);
+                mb.Ribbon(innerKerb, 0.2f, 0.04f, 0, kerbs: true);
                 for (int i = 0; i < segs; i++)
                 {
                     float a0 = (i / (float)segs) * Mathf.PI * 2f;
@@ -693,8 +1017,7 @@ namespace F1India.Track
                         Vector3.up * 0.20f,
                         new Vector3(Mathf.Cos(a0) * 15.8f, 0.20f, Mathf.Sin(a0) * 15.8f),
                         new Vector3(Mathf.Cos(a1) * 15.8f, 0.20f, Mathf.Sin(a1) * 15.8f),
-                        Vector3.up * 0.20f,
-                        Vector3.up, 0.14f, 2);
+                        Vector3.up * 0.20f, Vector3.up, 0.14f, 2);
                 }
                 var treeRing = new List<Vector3>();
                 for (int k = 0; k < 6; k++)
@@ -702,7 +1025,7 @@ namespace F1India.Track
                     float a = k * Mathf.PI / 3f;
                     treeRing.Add(new Vector3(Mathf.Cos(a) * 13.0f, 0.20f, Mathf.Sin(a) * 13.0f));
                 }
-                _templates[1] = new ArchetypeTemplate
+                _templates[6] = new ArchetypeTemplate
                 {
                     GroundMesh = mb.ToMesh("Hyd_Tile_Roundabout"),
                     Lots = new[]
@@ -716,15 +1039,14 @@ namespace F1India.Track
                 };
             }
 
-            // --- 2: Elevated Hyderabad Flyover / Overpass ---
+            // --- 7: Flyover (mask = N+E+S+W straight elevated cosine ramp + underpass) ---
             {
                 var mb = new MeshBuilder();
                 var colMb = new MeshBuilder();
-                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.02f, 0.12f, 3);
-                // Lower ground cross-avenue passing cleanly UNDER the flyover!
-                mb.FlatRect(0f, 0f, RoadWidth, BlockSize, 0.01f, 0.08f, 0);
-                mb.FlatRect(0f, 0f, 0.25f, BlockSize, 0.03f, 0.5f, 1);
-                // Smooth C1 cosine parabolic flyover ramp along West(-70)->East(+70)
+                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.06f, 0.12f, 3);
+                mb.FlatRect(0f, 0f, RoadWidth, BlockSize, 0.02f, 0.08f, 0);
+                mb.FlatRect(0f, 0f, 0.28f, BlockSize, 0.05f, 0.5f, 1);
+
                 const int segs = 24;
                 var deckPts = new Vector3[segs + 1];
                 for (int i = 0; i <= segs; i++)
@@ -735,19 +1057,16 @@ namespace F1India.Track
                     deckPts[i] = new Vector3(x, y, 0f);
                 }
                 mb.Ribbon(deckPts, 10.5f, 0f, 0);
-                mb.Ribbon(deckPts, 0.24f, 0.04f, 1, dashes: true);
+                mb.Ribbon(deckPts, 0.24f, 0.05f, 1, dashes: true);
                 mb.Ribbon(deckPts, 10.2f, 0.03f, 0, kerbs: true);
-                colMb.Ribbon(deckPts, 11.2f, 0f, 0); // smooth driveable ramp collider!
+                colMb.Ribbon(deckPts, 11.2f, 0f, 0);
 
-                // Continuous sloped underside deck soffit & jersey barriers (zero stair-steps!)
                 float hw = 10.6f, bh = 0.85f, bw = 0.52f, soffitD = 0.72f;
                 for (int i = 0; i < segs; i++)
                 {
                     Vector3 p0 = deckPts[i], p1 = deckPts[i + 1];
-                    // Underside soffit
                     mb.Quad(new(p0.x, p0.y - soffitD, -hw), new(p1.x, p1.y - soffitD, -hw),
                             new(p1.x, p1.y - soffitD,  hw), new(p0.x, p0.y - soffitD,  hw), Vector3.down, 0.14f, 2);
-                    // Outer concrete apron walls + jersey barriers on both sides
                     foreach (float s in new[] { -1f, 1f })
                     {
                         float zi = s * hw, zo = s * (hw + bw);
@@ -760,7 +1079,6 @@ namespace F1India.Track
                                 new(p1.x, p1.y + bh, zo), new(p0.x, p0.y + bh, zo), Vector3.up, 0.15f, 2);
                     }
                 }
-                // Support piers flanking underpass (never blocking lower road!)
                 foreach (float px in new[] { -22f, 22f })
                 {
                     float h = FlyoverHeight * 0.5f * (1f + Mathf.Cos(Mathf.PI * (px / half)));
@@ -768,7 +1086,7 @@ namespace F1India.Track
                     mb.Box(new Vector3(px, h * 0.5f,  7.2f), new Vector3(2.4f, h, 2.4f), 0.15f, 2);
                 }
 
-                _templates[2] = new ArchetypeTemplate
+                _templates[7] = new ArchetypeTemplate
                 {
                     GroundMesh = mb.ToMesh("Hyd_Tile_Flyover"),
                     FlyoverColliderMesh = colMb.ToMesh("Hyd_Flyover_Col"),
@@ -781,85 +1099,11 @@ namespace F1India.Track
                     },
                     TreeSpots = new[]
                     {
-                        new Vector3(-36f, 0.05f, 20f), new Vector3(36f, 0.05f, -20f),
-                        new Vector3(-36f, 0.05f, -20f), new Vector3(36f, 0.05f, 20f),
-                    }
-                };
-            }
-
-            // --- 3: Twin 90-Degree High-Speed Sweepers ---
-            {
-                var mb = new MeshBuilder();
-                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.02f, 0.12f, 3);
-                const int segs = 18;
-                var nw = new Vector3[segs + 1];
-                var se = new Vector3[segs + 1];
-                for (int i = 0; i <= segs; i++)
-                {
-                    float t = i / (float)segs;
-                    float a = t * Mathf.PI * 0.5f;
-                    // West(-70,0) sweeping up to North(0,+70)
-                    nw[i] = new Vector3(-half + Mathf.Sin(a) * half, 0f, half - Mathf.Cos(a) * half);
-                    // South(0,-70) sweeping right to East(+70,0)
-                    se[i] = new Vector3(half - Mathf.Cos(a) * half, 0f, -half + Mathf.Sin(a) * half);
-                }
-                mb.Ribbon(nw, rw, 0.01f, 0);
-                mb.Ribbon(se, rw, 0.01f, 0);
-                mb.Ribbon(nw, 0.22f, 0.04f, 1, dashes: true);
-                mb.Ribbon(se, 0.22f, 0.04f, 1, dashes: true);
-                mb.Ribbon(nw, rw, 0.02f, 0, kerbs: true);
-                mb.Ribbon(se, rw, 0.02f, 0, kerbs: true);
-
-                _templates[3] = new ArchetypeTemplate
-                {
-                    GroundMesh = mb.ToMesh("Hyd_Tile_TwinSweeper"),
-                    Lots = new[]
-                    {
-                        new LotSlot { LocalPos = new(0f, 0f, 0f),     MaxXZ = 36f, Yaw = 45f,  PreferTall = true  },
-                        new LotSlot { LocalPos = new(-48f, 0f,  48f), MaxXZ = 30f, Yaw = 0f,   PreferTall = false },
-                        new LotSlot { LocalPos = new( 48f, 0f, -48f), MaxXZ = 30f, Yaw = 180f, PreferTall = false },
+                        new Vector3(-36f, 0.05f,  20f), new Vector3(36f, 0.05f, -20f),
+                        new Vector3(-36f, 0.05f, -20f), new Vector3(36f, 0.05f,  20f),
                     },
-                    TreeSpots = new[]
-                    {
-                        new Vector3(-22f, 0.05f, 22f), new Vector3(22f, 0.05f, -22f),
-                        new Vector3(-36f, 0.05f, -12f), new Vector3(36f, 0.05f, 12f),
-                    }
-                };
-            }
-
-            // --- 4: Urban Canyon Boulevard with Palm Median & DRS Boost Arch ---
-            {
-                var mb = new MeshBuilder();
-                mb.FlatRect(0f, 0f, BlockSize, BlockSize, -0.02f, 0.12f, 3);
-                mb.FlatRect(0f, 0f, BlockSize, RoadWidth, 0.01f, 0.08f, 0);
-                mb.FlatRect(0f, 0f, RoadWidth, BlockSize, 0.012f, 0.08f, 0);
-                // Crisp center lane dividers + red/white corner kerbs
-                for (float s = -58f; s <= 58f; s += 12f)
-                {
-                    if (Mathf.Abs(s) < 14f) continue;
-                    mb.FlatRect(s, 0f, 5.5f, 0.30f, 0.04f, 0.5f, 1);
-                    mb.FlatRect(0f, s, 0.30f, 5.5f, 0.04f, 0.5f, 1);
-                }
-                mb.FlatRect( 16f,  16f, 2.2f, 2.2f, 0.06f, 0.3f, 4);
-                mb.FlatRect(-16f,  16f, 2.2f, 2.2f, 0.06f, 0.3f, 5);
-                mb.FlatRect( 16f, -16f, 2.2f, 2.2f, 0.06f, 0.3f, 5);
-                mb.FlatRect(-16f, -16f, 2.2f, 2.2f, 0.06f, 0.3f, 4);
-
-                _templates[4] = new ArchetypeTemplate
-                {
-                    GroundMesh = mb.ToMesh("Hyd_Tile_BoostBoulevard"),
-                    Lots = new[]
-                    {
-                        new LotSlot { LocalPos = new(-42f, 0f,  42f), MaxXZ = 38f, Yaw = 0f,   PreferTall = true  },
-                        new LotSlot { LocalPos = new( 42f, 0f,  42f), MaxXZ = 38f, Yaw = 90f,  PreferTall = true  },
-                        new LotSlot { LocalPos = new(-42f, 0f, -42f), MaxXZ = 38f, Yaw = 180f, PreferTall = false },
-                        new LotSlot { LocalPos = new( 42f, 0f, -42f), MaxXZ = 38f, Yaw = 270f, PreferTall = false },
-                    },
-                    TreeSpots = new[]
-                    {
-                        new Vector3(-34f, 0.05f, 16f), new Vector3(34f, 0.05f, 16f),
-                        new Vector3(-34f, 0.05f, -16f), new Vector3(34f, 0.05f, -16f),
-                    }
+                    LampSpots = new[] { new Vector3(-28f, 0.05f, -38f), new Vector3(28f, 0.05f, 38f) },
+                    LampYaws = new[] { 0f, 180f },
                 };
             }
         }

@@ -80,6 +80,12 @@ namespace F1India.Hazards
                 }
 
                 Vector3 pos = ag.Go.transform.position + ag.Dir * (ag.Speed * dt);
+                if (!CityGen.HasRoadAt(pos, ag.AlongX))
+                {
+                    RespawnAhead(ref ag, carPos, i);
+                    _agents[i] = ag;
+                    continue;
+                }
                 float targetY = CityGen.SampleRoadHeight(pos);
                 float prevY = ag.Go.transform.position.y;
                 pos.y = Mathf.Lerp(prevY, targetY, dt * 14f);
@@ -113,40 +119,42 @@ namespace F1India.Hazards
             float b = CityGen.BlockSize;
             float ox = CityGen.CityOrigin.x;
             float oz = CityGen.CityOrigin.z;
-            // Grid road seams lie at ox + n*b (N/S avenues) and oz + m*b (E/W avenues)
-            int cx = Mathf.Max(CityGen.MinChunkX, Mathf.RoundToInt((carPos.x - ox) / b));
-            int cz = Mathf.RoundToInt((carPos.z - oz) / b);
+            int cx = Mathf.Max(CityGen.MinChunkX, Mathf.FloorToInt((carPos.x - ox) / b));
+            int cz = Mathf.FloorToInt((carPos.z - oz) / b);
 
-            bool alongX = (idx % 3 != 0);
-            int dirSign = (Random.value > 0.45f) ? 1 : -1;
-            float laneOff = dirSign * 5.8f;
-
-            Vector3 spawnPos;
-            if (alongX)
+            for (int attempt = 0; attempt < 12; attempt++)
             {
-                int row = cz + Random.Range(-1, 2);
-                float seamZ = oz + (row + 0.5f) * b;
-                float spawnX = Mathf.Max(ox + 15f, carPos.x + Random.Range(90f, 300f) * (idx % 2 == 0 ? 1f : (Random.value > 0.3f ? 1f : -0.6f)));
-                spawnPos = new Vector3(spawnX, 0f, seamZ + laneOff);
-                ag.Dir = new Vector3(dirSign, 0f, 0f);
-                ag.LaneCoord = seamZ + laneOff;
-            }
-            else
-            {
-                int col = Mathf.Max(CityGen.MinChunkX, cx + Random.Range(0, 3));
-                float seamX = ox + (col + 0.5f) * b;
-                float spawnZ = carPos.z + Random.Range(-220f, 220f);
-                spawnPos = new Vector3(seamX - laneOff, 0f, spawnZ);
-                ag.Dir = new Vector3(0f, 0f, dirSign);
-                ag.LaneCoord = seamX - laneOff;
-            }
+                bool alongX = ((idx + attempt) % 2 == 0);
+                int dirSign = (Random.value > 0.45f) ? 1 : -1;
+                float laneOff = dirSign * 5.8f;
 
-            spawnPos.y = CityGen.SampleRoadHeight(spawnPos);
-            ag.AlongX = alongX;
-            ag.NearMissTriggered = false;
-            ag.Go.transform.position = spawnPos;
-            ag.Go.transform.rotation = Quaternion.LookRotation(ag.Dir, Vector3.up);
-            ag.Go.SetActive(true);
+                Vector3 cand;
+                if (alongX)
+                {
+                    int row = cz + Random.Range(-1, 2);
+                    float seamZ = oz + (row + 0.5f) * b;
+                    float spawnX = Mathf.Max(ox + 15f, carPos.x + Random.Range(70f, 280f) * (attempt < 6 ? 1f : -0.5f));
+                    cand = new Vector3(spawnX, 0f, seamZ + laneOff);
+                }
+                else
+                {
+                    int col = Mathf.Max(CityGen.MinChunkX, cx + Random.Range(0, 3));
+                    float seamX = ox + (col + 0.5f) * b;
+                    float spawnZ = carPos.z + Random.Range(-220f, 220f);
+                    cand = new Vector3(seamX - laneOff, 0f, spawnZ);
+                }
+
+                if (!CityGen.HasRoadAt(cand, alongX)) continue;
+                cand.y = CityGen.SampleRoadHeight(cand);
+                ag.Dir = alongX ? new Vector3(dirSign, 0f, 0f) : new Vector3(0f, 0f, dirSign);
+                ag.AlongX = alongX;
+                ag.NearMissTriggered = false;
+                ag.Go.transform.position = cand;
+                ag.Go.transform.rotation = Quaternion.LookRotation(ag.Dir, Vector3.up);
+                ag.Go.SetActive(true);
+                return;
+            }
+            ag.Go.SetActive(false);
         }
     }
 }

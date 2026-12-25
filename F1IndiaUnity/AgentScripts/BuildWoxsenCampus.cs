@@ -517,6 +517,11 @@ public static class BuildWoxsenCampus
         imp.maxTextureSize = maxSize;
         imp.mipMapBias = mipBias;
         imp.mipmapEnabled = true;
+        if (alphaIsTrans)
+        {
+            imp.mipMapsPreserveCoverage = true;
+            imp.alphaTestReferenceValue = 0.25f;
+        }
         imp.crunchedCompression = true;
         imp.compressionQuality = 65;
         imp.SaveAndReimport();
@@ -968,10 +973,10 @@ public static class BuildWoxsenCampus
             dict[matName] = m;
         }
 
-        MakeCutoutFoliage("Mat_Leaf_Broadleaf",     "Tex_Leaf_Broadleaf",     new Color(0.95f, 0.98f, 0.92f), WoxsenPalette.SssFoliageTint, 0.40f, 0.055f, 0.22f);
-        MakeCutoutFoliage("Mat_Leaf_Cypress",       "Tex_Leaf_Cypress",       new Color(0.92f, 0.96f, 0.90f), WoxsenPalette.SssFoliageTint, 0.40f, 0.038f, 0.20f);
-        MakeCutoutFoliage("Mat_Leaf_Palm",          "Tex_Leaf_Palm",          new Color(0.96f, 0.98f, 0.92f), WoxsenPalette.SssFoliageTint, 0.42f, 0.075f, 0.28f);
-        MakeCutoutFoliage("Mat_Leaf_Bougainvillea", "Tex_Leaf_Bougainvillea", new Color(1.00f, 0.98f, 0.98f), WoxsenPalette.SssPetalTint,   0.40f, 0.048f, 0.26f);
+        MakeCutoutFoliage("Mat_Leaf_Broadleaf",     "Tex_Leaf_Broadleaf",     new Color(0.95f, 0.98f, 0.92f), WoxsenPalette.SssFoliageTint, 0.25f, 0.055f, 0.22f);
+        MakeCutoutFoliage("Mat_Leaf_Cypress",       "Tex_Leaf_Cypress",       new Color(0.92f, 0.96f, 0.90f), WoxsenPalette.SssFoliageTint, 0.24f, 0.038f, 0.20f);
+        MakeCutoutFoliage("Mat_Leaf_Palm",          "Tex_Leaf_Palm",          new Color(0.96f, 0.98f, 0.92f), WoxsenPalette.SssFoliageTint, 0.26f, 0.075f, 0.28f);
+        MakeCutoutFoliage("Mat_Leaf_Bougainvillea", "Tex_Leaf_Bougainvillea", new Color(1.00f, 0.98f, 0.98f), WoxsenPalette.SssPetalTint,   0.25f, 0.048f, 0.26f);
 
         // Yellow-black painted Indian median curbs texture
         Texture2D curbTex = BuildIndianCurbTexture();
@@ -1013,7 +1018,7 @@ public static class BuildWoxsenCampus
         gtMat.enableInstancing = true;
         gtMat.SetColor("_BaseColor", WoxsenPalette.GoalWhite);
         gtMat.SetTexture("_BaseMap", grassTuftTex);
-        gtMat.SetFloat("_Cutoff", 0.36f);
+        gtMat.SetFloat("_Cutoff", 0.24f);
         gtMat.SetFloat("_Smoothness", 0.18f);
         if (foliageShader != null)
         {
@@ -1865,7 +1870,7 @@ public static class BuildWoxsenCampus
             var cityGo = new GameObject("Hyderabad_InfiniteCity");
             cityGo.transform.SetParent(highway, false);
             var gen = cityGo.AddComponent<F1India.Track.HyderabadCityGenerator>();
-            gen.CityOrigin = new Vector3(2040f, 0f, -213.55f);
+            gen.CityOrigin = new Vector3(2040f, 0f, -353.55f);
             gen.BlockSize = 140f;
             gen.RoadWidth = 24f;
             gen.FlyoverHeight = 7.4f;
@@ -2350,34 +2355,34 @@ public static class BuildWoxsenCampus
         }
 
         // PASS A1: Dense Academic perimeter & lawn woods (baked into chunks!)
-        for (int i = 0; i < 180; i++)
+        for (int i = 0; i < 270; i++)
         {
             Vector2 p = V(Mathf.Lerp(-22f, 290f, (float)rng.NextDouble()), Mathf.Lerp(-188f, 72f, (float)rng.NextDouble()));
             if (IsOnAnyRoad(p, 13f) || IsInsideAnyBuilding(p, 9f) || NearVillage(p, 18f)) continue;
-            AddForestTree(PickCampusTreeIdx(rng.Next(100)), p, (float)rng.NextDouble() * 360f, 0.85f + (float)rng.NextDouble() * 0.45f);
+            AddForestTree(PickCampusTreeIdx(rng.Next(100)), p, (float)rng.NextDouble() * 360f, 0.95f + (float)rng.NextDouble() * 0.50f);
         }
         // PASS A2: Dense Hostel basin & -5m slope woods
-        for (int i = 0; i < 240; i++)
+        for (int i = 0; i < 360; i++)
         {
             Vector2 p = V(Mathf.Lerp(-250f, 135f, (float)rng.NextDouble()), Mathf.Lerp(-468f, -285f, (float)rng.NextDouble()));
             if (IsOnAnyRoad(p, 13f) || IsInsideAnyBuilding(p, 9f) || DistToPolyline(p, OffroadShortcut) < 14f) continue;
-            AddForestTree(PickCampusTreeIdx(rng.Next(100)), p, (float)rng.NextDouble() * 360f, 0.85f + (float)rng.NextDouble() * 0.5f);
+            AddForestTree(PickCampusTreeIdx(rng.Next(100)), p, (float)rng.NextDouble() * 360f, 0.95f + (float)rng.NextDouble() * 0.55f);
         }
         // PASS A3: Dense Sports complex perimeter woods
-        for (int i = 0; i < 260; i++)
+        for (int i = 0; i < 380; i++)
         {
             Vector2 p = V(Mathf.Lerp(-325f, 170f, (float)rng.NextDouble()), Mathf.Lerp(-750f, -450f, (float)rng.NextDouble()));
             if (IsOnAnyRoad(p, 14f) || IsOnAnySportsCourt(p, 16f) || IsInsideAnyBuilding(p, 9f)) continue;
-            AddForestTree(PickCampusTreeIdx(rng.Next(100)), p, (float)rng.NextDouble() * 360f, 0.85f + (float)rng.NextDouble() * 0.5f);
+            AddForestTree(PickCampusTreeIdx(rng.Next(100)), p, (float)rng.NextDouble() * 360f, 0.95f + (float)rng.NextDouble() * 0.55f);
         }
         // PASS A4: Lush Offroad Deccan woods
-        for (int i = 0; i < 260; i++)
+        for (int i = 0; i < 380; i++)
         {
             Vector2 p = V(Mathf.Lerp(2f, 224f, (float)rng.NextDouble()), Mathf.Lerp(-330f, -168f, (float)rng.NextDouble()));
             if (DistToPolyline(p, OffroadShortcut) < 14f || IsOnAnyRoad(p, 16f)) continue;
             int pick = rng.Next(5);
             int type = pick == 0 ? 1 : (pick == 1 ? 2 : 0);
-            AddForestTree(type, p, (float)rng.NextDouble() * 360f, 0.85f + (float)rng.NextDouble() * 0.55f);
+            AddForestTree(type, p, (float)rng.NextDouble() * 360f, 0.95f + (float)rng.NextDouble() * 0.60f);
         }
 
         // PASS B1: Tighter Roadside avenue trees along campus boulevards (±18.5m outside asphalt!)
@@ -2433,20 +2438,20 @@ public static class BuildWoxsenCampus
             Vector2 center = new Vector2(cx, cz);
             if (GetTerrainHeight(cx, cz) >= 16f) continue;
             if (IsOnAnyRoad(center, 22f) || IsInsideBlockedZone(center) || IsInsideAnyBuilding(center, 16f) || NearVillage(center, 24f)) continue;
-            int count = 4 + rng.Next(4);
+            int count = 5 + rng.Next(5);
             for (int k = 0; k < count; k++)
             {
                 float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
-                float rad = Mathf.Lerp(10f, 30f, (float)rng.NextDouble());
+                float rad = Mathf.Lerp(10f, 32f, (float)rng.NextDouble());
                 Vector2 p = center + new Vector2(Mathf.Cos(ang) * rad, Mathf.Sin(ang) * rad);
                 if (GetTerrainHeight(p.x, p.y) >= 16f) continue;
                 if (IsOnAnyRoad(p, 16f) || IsInsideBlockedZone(p) || IsInsideAnyBuilding(p, 14f) || NearVillage(p, 18f)) continue;
                 int pick = rng.Next(6);
                 int type = pick == 0 ? 1 : (pick == 1 ? 3 : (pick == 2 ? 2 : 0));
-                AddForestTree(type, p, (float)rng.NextDouble() * 360f, 0.90f + (float)rng.NextDouble() * 0.72f);
+                AddForestTree(type, p, (float)rng.NextDouble() * 360f, 1.00f + (float)rng.NextDouble() * 0.72f);
             }
         }
-        for (int i = 0; i < 350; i++)
+        for (int i = 0; i < 480; i++)
         {
             float x = Mathf.Lerp(-1750f, 2600f, (float)rng.NextDouble());
             float z = Mathf.Lerp(-1980f, 1350f, (float)rng.NextDouble());
@@ -2455,17 +2460,17 @@ public static class BuildWoxsenCampus
             if (IsOnAnyRoad(p, 16f) || IsInsideBlockedZone(p) || IsInsideAnyBuilding(p, 14f) || NearVillage(p, 18f)) continue;
             int pick = rng.Next(5);
             int type = pick == 0 ? 1 : (pick == 1 ? 3 : (pick == 2 ? 2 : 0));
-            AddForestTree(type, p, (float)rng.NextDouble() * 360f, 0.90f + (float)rng.NextDouble() * 0.70f);
+            AddForestTree(type, p, (float)rng.NextDouble() * 360f, 1.00f + (float)rng.NextDouble() * 0.72f);
         }
 
         // PASS D2: VERY DENSE Mountain Slope & Ridge Forests (jittered grid, h >= 8m!)
-        const float cellStep = 38f;
+        const float cellStep = 30f;
         for (float gx = -1800f; gx <= 2700f; gx += cellStep)
         {
             for (float gz = -2050f; gz <= 1400f; gz += cellStep)
             {
-                float px = gx + Mathf.Lerp(-15f, 15f, (float)rng.NextDouble());
-                float pz = gz + Mathf.Lerp(-15f, 15f, (float)rng.NextDouble());
+                float px = gx + Mathf.Lerp(-13f, 13f, (float)rng.NextDouble());
+                float pz = gz + Mathf.Lerp(-13f, 13f, (float)rng.NextDouble());
                 float h = GetTerrainHeight(px, pz);
                 if (h < 8f) continue;
 
@@ -2473,11 +2478,11 @@ public static class BuildWoxsenCampus
                 float biomeNoise = WorldFbm(px, pz, 0.0014f, 2, 277);
                 if (h <= 80f)
                 {
-                    if (moistureNoise <= 0.18f || rng.NextDouble() > 0.88) continue;
+                    if (moistureNoise <= 0.12f || rng.NextDouble() > 0.92) continue;
                 }
                 else
                 {
-                    if (rng.NextDouble() > 0.58) continue;
+                    if (rng.NextDouble() > 0.68) continue;
                 }
 
                 Vector2 p = new Vector2(px, pz);
@@ -2492,7 +2497,7 @@ public static class BuildWoxsenCampus
                     type = sp < 0.60 ? 0 : (sp < 0.85 ? 1 : 2);
                 else
                     type = sp < 0.50 ? 2 : (sp < 0.82 ? 0 : 1);
-                float scale = Mathf.Lerp(1.08f, 1.88f, moistureNoise * 0.65f + (float)rng.NextDouble() * 0.35f);
+                float scale = Mathf.Lerp(1.20f, 2.05f, moistureNoise * 0.65f + (float)rng.NextDouble() * 0.35f);
                 AddForestTree(type, p, (float)rng.NextDouble() * 360f, scale);
             }
         }
@@ -3374,6 +3379,11 @@ public static class BuildWoxsenCampus
             imp.wrapMode = wrap;
             imp.filterMode = FilterMode.Bilinear;
             imp.mipmapEnabled = true;
+            if (alphaIsTransparency)
+            {
+                imp.mipMapsPreserveCoverage = true;
+                imp.alphaTestReferenceValue = 0.25f;
+            }
             imp.SaveAndReimport();
         }
         return AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
@@ -3500,13 +3510,24 @@ public static class BuildWoxsenCampus
                 tex.SetPixel(x, y, new Color(baseC.r, baseC.g, baseC.b, 0f));
 
         var rng = new System.Random(404);
-        for (int b = 0; b < 22; b++)
+        // Dense lush leafy base tuft + 48 wider layered grass blades
+        for (int by = 0; by < 22; by++)
         {
-            float bx = 14f + (float)rng.NextDouble() * (w - 28f);
-            float lean = ((float)rng.NextDouble() - 0.5f) * 34f;
-            float bh = 58f + (float)rng.NextDouble() * 58f;
-            float bw = 3.2f + (float)rng.NextDouble() * 3.0f;
-            bool dry = rng.NextDouble() < 0.25;
+            float bt = by / 22f;
+            for (int bx = 18; bx < w - 18; bx++)
+            {
+                float edge = 1f - Mathf.Abs((bx - w * 0.5f) / (w * 0.5f - 18f));
+                if (edge > bt * 0.65f && rng.NextDouble() < 0.85)
+                    tex.SetPixel(bx, by, Color.Lerp(baseC, tipC, bt * 0.35f));
+            }
+        }
+        for (int b = 0; b < 48; b++)
+        {
+            float bx = 10f + (float)rng.NextDouble() * (w - 20f);
+            float lean = ((float)rng.NextDouble() - 0.5f) * 40f;
+            float bh = 54f + (float)rng.NextDouble() * 68f;
+            float bw = 4.6f + (float)rng.NextDouble() * 4.2f;
+            bool dry = rng.NextDouble() < 0.20;
             Color bladeTip = dry ? dryC : tipC;
             for (int iy = 0; iy < (int)bh && iy < h; iy++)
             {
@@ -3843,16 +3864,18 @@ public static class BuildWoxsenCampus
             if (Vector2.Distance(p, TurfsCenter) < 88f) return false;
             if (Vector2.Distance(p, OvalCenter) < 34f) return false;
             if (InsideAmphitheaterCutout(p.x, p.y)) return false;
+            if (IsInsideAnyBuilding(p, 5f)) return false;
             return true;
         }
 
-        void AddCrossQuad(Vector3 center, float size, float yawRad)
+        void AddStarTuft(Vector3 center, float size, float yawRad)
         {
-            float hw = size * 0.5f;
-            float h = size * 0.72f;
-            for (int k = 0; k < 2; k++)
+            float hw = size * 0.55f;
+            float h = size * 0.78f;
+            // 3-plane 60-degree star tuft reads full from every driving angle
+            for (int k = 0; k < 3; k++)
             {
-                float a = yawRad + k * Mathf.PI * 0.5f;
+                float a = yawRad + k * (Mathf.PI / 3f);
                 Vector3 side = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * hw;
                 int i = verts.Count;
                 verts.Add(center - side);
@@ -3869,9 +3892,9 @@ public static class BuildWoxsenCampus
             count++;
         }
 
-        // Scatter ~1,800 crossed-quad tufts along campus/offroad verges and hostel slopes
+        // Scatter ~4,500 clustered 3-plane grass tufts along campus/offroad verges and hostel slopes
         int attempts = 0;
-        while (count < 1800 && attempts < 7000)
+        while (count < 4500 && attempts < 14000)
         {
             attempts++;
             float rx = Mathf.Lerp(-360f, 380f, (float)rng.NextDouble());
@@ -3885,10 +3908,18 @@ public static class BuildWoxsenCampus
             near = Mathf.Min(near, DistToPolyline(p, OffroadShortcut));
             if (near > 85f && rng.NextDouble() > 0.25) continue;
 
-            float y = GetTerrainHeight(rx, rz);
-            if (y > 28f) continue;
-            float sz = 0.95f + (float)rng.NextDouble() * 0.85f;
-            AddCrossQuad(new Vector3(rx, y - 0.05f, rz), sz, (float)rng.NextDouble() * Mathf.PI);
+            int cluster = 2 + rng.Next(3);
+            for (int c = 0; c < cluster && count < 4500; c++)
+            {
+                float ox = (c == 0) ? 0f : Mathf.Lerp(-2.6f, 2.6f, (float)rng.NextDouble());
+                float oz = (c == 0) ? 0f : Mathf.Lerp(-2.6f, 2.6f, (float)rng.NextDouble());
+                Vector2 cp = new Vector2(rx + ox, rz + oz);
+                if (!IsClearOfRoadsAndCourts(cp)) continue;
+                float y = GetTerrainHeight(cp.x, cp.y);
+                if (y > 28f) continue;
+                float sz = 1.15f + (float)rng.NextDouble() * 0.95f;
+                AddStarTuft(new Vector3(cp.x, y - 0.06f, cp.y), sz, (float)rng.NextDouble() * Mathf.PI);
+            }
         }
 
         var mesh = new Mesh { name = "Woxsen_GrassTufts", indexFormat = IndexFormat.UInt32 };

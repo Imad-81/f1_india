@@ -351,9 +351,14 @@ def build_neem(mats, lod=False):
 
     canopy_c = Vector((0.0, 0.0, 6.9))
     if lod:
-        scatter_canopy_cards(b, canopy_c, 3.4, 3.2, 2.2, 16, 4.1, 4.1, "Mat_Leaf_Broadleaf", seed=11, segs_w=1, segs_l=1, arch=0.18, fold=0.12)
+        scatter_canopy_cards(b, canopy_c, 3.8, 3.6, 2.6, 28, 5.0, 5.0, "Mat_Leaf_Broadleaf", seed=11,
+                             segs_w=1, segs_l=1, arch=0.18, fold=0.12, inner_bias=0.10)
     else:
-        scatter_canopy_cards(b, canopy_c, 3.5, 3.3, 2.3, 42, 3.35, 3.45, "Mat_Leaf_Broadleaf", seed=11, segs_w=2, segs_l=2, arch=0.22, fold=0.14)
+        # Dense inner core eliminates see-through gaps
+        scatter_canopy_cards(b, canopy_c, 2.4, 2.2, 1.7, 22, 3.8, 3.8, "Mat_Leaf_Broadleaf", seed=19,
+                             segs_w=1, segs_l=1, arch=0.16, fold=0.10, inner_bias=0.06)
+        scatter_canopy_cards(b, canopy_c, 4.0, 3.8, 2.7, 52, 4.1, 4.2, "Mat_Leaf_Broadleaf", seed=11,
+                             segs_w=2, segs_l=2, arch=0.22, fold=0.14, inner_bias=0.28)
     return b
 
 
@@ -392,9 +397,14 @@ def build_banyan(mats, lod=False):
 
     canopy_c = Vector((0.0, 0.0, 7.5))
     if lod:
-        scatter_canopy_cards(b, canopy_c, 5.8, 5.3, 2.8, 18, 5.4, 5.4, "Mat_Leaf_Broadleaf", seed=41, segs_w=1, segs_l=1, arch=0.20, fold=0.14)
+        scatter_canopy_cards(b, canopy_c, 6.3, 5.8, 3.2, 32, 6.4, 6.4, "Mat_Leaf_Broadleaf", seed=41,
+                             segs_w=1, segs_l=1, arch=0.20, fold=0.14, inner_bias=0.10)
     else:
-        scatter_canopy_cards(b, canopy_c, 6.0, 5.4, 3.0, 48, 4.65, 4.65, "Mat_Leaf_Broadleaf", seed=41, segs_w=2, segs_l=2, arch=0.24, fold=0.15)
+        # Dense inner core eliminates hollow dome gaps
+        scatter_canopy_cards(b, canopy_c, 3.8, 3.5, 2.1, 24, 5.0, 5.0, "Mat_Leaf_Broadleaf", seed=49,
+                             segs_w=1, segs_l=1, arch=0.18, fold=0.12, inner_bias=0.06)
+        scatter_canopy_cards(b, canopy_c, 6.6, 6.0, 3.3, 58, 5.4, 5.4, "Mat_Leaf_Broadleaf", seed=41,
+                             segs_w=2, segs_l=2, arch=0.24, fold=0.15, inner_bias=0.26)
     return b
 
 
@@ -409,22 +419,22 @@ def build_cypress(mats, lod=False):
     b.tube(trunk_pts, trunk_r, 5 if lod else 7, "Mat_BarkBrown", v_tile=2.2)
 
     rng = random.Random(303)
-    canopy_c = Vector((0.0, 0.0, 5.8))
-    tiers = 7 if lod else 11
+    canopy_c = Vector((0.0, 0.0, 5.5))
+    tiers = 9 if lod else 14
     for ti in range(tiers):
         frac = ti / max(1, tiers - 1)
-        z = 2.1 + frac * 7.8
-        # Classic tapered flame/cypress silhouette
-        env = math.sin(math.pow(frac, 0.55) * math.pi) * (1.0 - 0.18 * frac)
-        rad = 0.25 + 1.25 * env
-        n_cards = (3 if lod else 4) if frac < 0.8 else 2
+        z = 1.35 + frac * 8.4
+        # Fuller tapered flame/cypress silhouette starting lower down the trunk
+        env = math.sin(math.pow(frac, 0.55) * math.pi) * (1.0 - 0.14 * frac)
+        rad = 0.35 + 1.55 * env
+        n_cards = (4 if lod else 6) if frac < 0.78 else (2 if lod else 3)
         for k in range(n_cards):
             ang = k * (2.0 * math.pi / n_cards) + ti * 1.15 + rng.uniform(-0.22, 0.22)
             out = Vector((math.cos(ang), math.sin(ang), 0.0))
             orig = Vector((out.x * rad * 0.22, out.y * rad * 0.22, z))
             card_dir = (out * 0.58 + Vector((0, 0, 0.82))).normalized()
-            cw = (1.55 if lod else 1.35) * (0.62 + 0.58 * env)
-            cl = (2.15 if lod else 1.95) * (0.65 + 0.55 * env)
+            cw = (2.10 if lod else 1.85) * (0.68 + 0.56 * env)
+            cl = (2.70 if lod else 2.45) * (0.68 + 0.56 * env)
             b.leaf_card(orig, card_dir, Vector((0, 0, 1)), cw, cl, arch=0.14, fold=0.16,
                         mat_name="Mat_Leaf_Cypress", canopy_center=canopy_c, spherical_bias=0.68,
                         segs_w=1 if lod else 2, segs_l=1 if lod else 2)
@@ -459,20 +469,21 @@ def build_palm(mats, lod=False):
             a = i * 2.1 + 0.4
             b.icosphere_simple(crown + Vector((math.cos(a) * 0.26, math.sin(a) * 0.26, -0.22)), 0.16, "Mat_BarkBrown")
 
-    # Radiating arching pinnate fronds in 2 tiers (upper emerging + lower mature drooping)
+    # Radiating arching pinnate fronds in 2 lush tiers (upper emerging + lower mature drooping)
     rng = random.Random(77)
-    n_upper = 4 if lod else 6
-    n_lower = 5 if lod else 7
+    n_upper = 6 if lod else 9
+    n_lower = 7 if lod else 11
     frond_segs = 2 if lod else 4
+    w_min, w_max = (2.00, 2.40) if lod else (1.85, 2.30)
     for i in range(n_upper):
         yaw = i * (2.0 * math.pi / n_upper) + rng.uniform(-0.18, 0.18)
-        b.palm_frond(crown + Vector((0, 0, 0.18)), yaw, pitch_rad=rng.uniform(0.58, 0.78),
-                     length=rng.uniform(3.9, 4.5), width=rng.uniform(1.45, 1.75), droop=0.52,
+        b.palm_frond(crown + Vector((0, 0, 0.20)), yaw, pitch_rad=rng.uniform(0.56, 0.80),
+                     length=rng.uniform(4.2, 4.9), width=rng.uniform(w_min, w_max), droop=0.52,
                      mat_name="Mat_Leaf_Palm", segs_l=frond_segs)
     for i in range(n_lower):
-        yaw = i * (2.0 * math.pi / n_lower) + 0.45 + rng.uniform(-0.18, 0.18)
-        b.palm_frond(crown + Vector((0, 0, 0.02)), yaw, pitch_rad=rng.uniform(0.18, 0.36),
-                     length=rng.uniform(4.4, 5.1), width=rng.uniform(1.65, 1.95), droop=0.64,
+        yaw = i * (2.0 * math.pi / n_lower) + 0.35 + rng.uniform(-0.18, 0.18)
+        b.palm_frond(crown + Vector((0, 0, 0.02)), yaw, pitch_rad=rng.uniform(0.16, 0.38),
+                     length=rng.uniform(4.5, 5.4), width=rng.uniform(w_min, w_max), droop=0.66,
                      mat_name="Mat_Leaf_Palm", segs_l=frond_segs)
     return b
 
@@ -483,14 +494,23 @@ def build_palm(mats, lod=False):
 def build_bush_hedge(mats):
     b = FoliageBuilder("Woxsen_BushHedge", mats)
     rng = random.Random(21)
-    canopy_c = Vector((0.0, 0.0, 0.55))
-    for i in range(22):
-        x = rng.uniform(-2.35, 2.35)
-        y = rng.uniform(-0.42, 0.42)
-        z = rng.uniform(0.05, 0.45)
+    canopy_c = Vector((0.0, 0.0, 0.65))
+    # 10 inner volume cards so hedges look thick and solid from low driving angles
+    for i in range(10):
+        x = -2.2 + (i / 9.0) * 4.4
         ang = rng.uniform(0, math.pi * 2.0)
-        d = Vector((math.cos(ang) * 0.7, math.sin(ang) * 0.7, rng.uniform(0.55, 1.0))).normalized()
-        b.leaf_card(Vector((x, y, z)), d, Vector((0, 0, 1)), rng.uniform(1.35, 1.75), rng.uniform(1.05, 1.45),
+        d = Vector((math.cos(ang) * 0.45, math.sin(ang) * 0.45, 0.90)).normalized()
+        b.leaf_card(Vector((x, rng.uniform(-0.18, 0.18), 0.10)), d, Vector((0, 0, 1)),
+                    rng.uniform(1.85, 2.20), rng.uniform(1.40, 1.80),
+                    arch=0.18, fold=0.12, mat_name="Mat_Leaf_Broadleaf", canopy_center=canopy_c,
+                    spherical_bias=0.58, segs_w=1, segs_l=1)
+    for i in range(44):
+        x = rng.uniform(-2.45, 2.45)
+        y = rng.uniform(-0.52, 0.52)
+        z = rng.uniform(0.05, 0.75)
+        ang = rng.uniform(0, math.pi * 2.0)
+        d = Vector((math.cos(ang) * 0.72, math.sin(ang) * 0.72, rng.uniform(0.45, 1.0))).normalized()
+        b.leaf_card(Vector((x, y, z)), d, Vector((0, 0, 1)), rng.uniform(1.65, 2.15), rng.uniform(1.35, 1.85),
                     arch=0.22, fold=0.14, mat_name="Mat_Leaf_Broadleaf", canopy_center=canopy_c,
                     spherical_bias=0.62, segs_w=2, segs_l=1)
     return b
@@ -501,11 +521,11 @@ def build_bush_hedge(mats):
 # ---------------------------------------------------------------------------
 def build_flowering_bush(mats):
     b = FoliageBuilder("Woxsen_FloweringBush", mats)
-    canopy_c = Vector((0.0, 0.0, 0.75))
-    scatter_canopy_cards(b, canopy_c, 1.55, 1.25, 0.85, 14, 1.55, 1.45, "Mat_Leaf_Broadleaf", seed=31,
-                         segs_w=2, segs_l=1, arch=0.20, fold=0.14, sph_bias=0.65, inner_bias=0.18)
-    scatter_canopy_cards(b, canopy_c + Vector((0, 0, 0.20)), 1.45, 1.15, 0.75, 12, 1.45, 1.38, "Mat_Leaf_Bougainvillea", seed=37,
-                         segs_w=2, segs_l=1, arch=0.18, fold=0.12, sph_bias=0.65, inner_bias=0.35)
+    canopy_c = Vector((0.0, 0.0, 0.85))
+    scatter_canopy_cards(b, canopy_c, 1.85, 1.50, 1.08, 28, 1.85, 1.75, "Mat_Leaf_Broadleaf", seed=31,
+                         segs_w=2, segs_l=1, arch=0.20, fold=0.14, sph_bias=0.65, inner_bias=0.08)
+    scatter_canopy_cards(b, canopy_c + Vector((0, 0, 0.22)), 1.75, 1.42, 0.98, 26, 1.78, 1.68, "Mat_Leaf_Bougainvillea", seed=37,
+                         segs_w=2, segs_l=1, arch=0.18, fold=0.12, sph_bias=0.65, inner_bias=0.22)
     return b
 
 
