@@ -28,7 +28,10 @@ namespace F1India.Vehicle
         private AudioClip _crashCrunchClip;
         private AudioClip _shiftPopClip;
         private AudioClip _boostWhooshClip;
+        private AudioClip _crackleClip;
         private float _shiftBlip;
+        private float _prevThrottle;
+        private float _crackleCooldown;
         private bool _echoStarted;
 
         // Underpass/portico echo zones (Main Gate, Admin Block, Hyderabad Gateway)
@@ -70,6 +73,7 @@ namespace F1India.Vehicle
             _crashCrunchClip = BuildCrashCrunchClip();
             _shiftPopClip = BuildShiftPopClip();
             _boostWhooshClip = BuildBoostWhooshClip();
+            _crackleClip = BuildShiftPopClip();
 
             _car.OnHornPressed += PlayHorn;
             _car.OnImpact += PlayImpact;
@@ -126,13 +130,24 @@ namespace F1India.Vehicle
                 _echoSrc.volume = Mathf.Lerp(_echoSrc.volume, EngineGain * MasterGain * throttleBoost * (0.48f * echoFactor), Time.deltaTime * 6f);
             }
 
-            // Soft Deccan wind & road rush scaling smoothly with speed
+            // Soft Deccan wind & road rush scaling smoothly with speed (drops 25% inside slipstream pocket!)
             if (_windSrc != null)
             {
                 float spdT = Mathf.Clamp01(_car.SpeedKmh / 320f);
-                _windSrc.volume = Mathf.Lerp(_windSrc.volume, spdT * spdT * 0.24f * SfxGain * MasterGain, Time.deltaTime * 5f);
+                float draftDuck = 1f - 0.25f * _car.SlipstreamFactor;
+                _windSrc.volume = Mathf.Lerp(_windSrc.volume, spdT * spdT * 0.24f * draftDuck * SfxGain * MasterGain, Time.deltaTime * 5f);
                 _windSrc.pitch = Mathf.Lerp(0.70f, 1.35f, spdT);
             }
+
+            // Off-throttle exhaust overrun crackles/pops on lift from high RPM
+            if (_crackleCooldown > 0f) _crackleCooldown -= Time.deltaTime;
+            if (_prevThrottle > 0.55f && _car.ThrottleInput < 0.1f && _car.NormalizedRpm > 0.62f && _crackleCooldown <= 0f)
+            {
+                _crackleCooldown = 0.55f;
+                if (_sfxSrc != null && _crackleClip != null)
+                    _sfxSrc.PlayOneShot(_crackleClip, 0.26f * SfxGain * MasterGain);
+            }
+            _prevThrottle = _car.ThrottleInput;
 
             float skidTarget = 0f;
             if (_car.IsGrounded && _car.SpeedKmh > 24f)
@@ -142,9 +157,13 @@ namespace F1India.Vehicle
                     skidTarget = Mathf.Clamp01((slip - 0.16f) / 0.5f) * 0.36f * SfxGain * MasterGain;
                 if (_car.CurrentSurface != DriveSurface.Asphalt)
                     skidTarget = Mathf.Max(skidTarget, Mathf.Clamp01(_car.SpeedKmh / 160f) * 0.16f * SfxGain * MasterGain);
+                else if (_car.CurrentWetness > 0.25f && _car.SpeedKmh > 35f)
+                    skidTarget = Mathf.Max(skidTarget, Mathf.Clamp01(_car.SpeedKmh / 170f) * _car.CurrentWetness * 0.22f * SfxGain * MasterGain);
             }
             _skidSrc.volume = Mathf.Lerp(_skidSrc.volume, skidTarget, Time.deltaTime * 10f);
-            _skidSrc.pitch = _car.CurrentSurface == DriveSurface.Asphalt ? 1.15f : 0.45f;
+            _skidSrc.pitch = _car.CurrentSurface == DriveSurface.Asphalt
+                ? (_car.CurrentWetness > 0.25f ? 0.78f : 1.15f)
+                : 0.45f;
         }
 
         private void OnGearShift(int gear)

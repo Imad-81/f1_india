@@ -1,5 +1,7 @@
 using F1India.Core;
+using F1India.Hazards;
 using F1India.Rendering;
+using F1India.Track;
 using F1India.Vehicle;
 using UnityEngine;
 using UnityEngine.UI;
@@ -21,9 +23,19 @@ namespace F1India.UI
         private Text _surfaceText;
         private Text _camText;
         private WoxsenAtmosphereController _atmo;
+        private WoxsenHeatManager _heat;
+        private WoxsenChallengeManager _challenges;
         private Image _rpmFill;
+        private Image _driftFill;
         private Image _drsBadge;
         private Text _drsText;
+        private Image _draftBadge;
+        private Text _draftText;
+
+        private RectTransform _heatPod;
+        private Text _starsText;
+        private Text _challanText;
+        private Text _eventText;
 
         private RectTransform _toastRect;
         private CanvasGroup _toastGroup;
@@ -93,18 +105,51 @@ namespace F1India.UI
             _rpmFill.color = targetFill > 0.82f ? WoxsenPalette.RpmRed
                            : (targetFill > 0.55f ? WoxsenPalette.RpmAmber : WoxsenPalette.RpmGreen);
 
-            // DRS indicator pill
+            // DRS & DRAFT (Slipstream) indicator pills
             _drsBadge.color = Car.IsDrsActive ? WoxsenPalette.DrsFlame : WoxsenPalette.HudBorder;
             _drsText.color = Car.IsDrsActive ? WoxsenPalette.HudBg : WoxsenPalette.GoalWhite;
+            if (_draftBadge != null)
+            {
+                bool drafting = Car.SlipstreamFactor > 0.15f;
+                _draftBadge.color = drafting ? WoxsenPalette.RpmAmber : WoxsenPalette.HudBorder;
+                _draftText.color = drafting ? WoxsenPalette.HudBg : WoxsenPalette.AlloyRim;
+            }
+            if (_driftFill != null)
+            {
+                _driftFill.fillAmount = Mathf.Clamp01(Car.DriftCharge);
+                _driftFill.color = Car.DriftCharge >= 0.85f ? WoxsenPalette.DrsFlame : WoxsenPalette.RpmAmber;
+            }
 
-            // Animated meme toast pop-in/out (unscaled time)
+            // Top-Right GTA Heat Stars, Challan & Active Event Pod
+            if (_heat == null) _heat = FindAnyObjectByType<WoxsenHeatManager>();
+            if (_challenges == null) _challenges = FindAnyObjectByType<WoxsenChallengeManager>();
+            if (_starsText != null)
+            {
+                int stars = _heat != null ? _heat.HeatStars : 0;
+                _starsText.text = new string('★', stars) + new string('☆', Mathf.Max(0, 5 - stars));
+                if (stars > 0)
+                    _starsText.color = (Mathf.Sin(Time.unscaledTime * 10f) > 0f) ? WoxsenPalette.TaillightRed : WoxsenPalette.RpmAmber;
+                else
+                    _starsText.color = WoxsenPalette.HudBorder;
+            }
+            if (_challanText != null)
+                _challanText.text = $"CHALLAN ₹{(_heat != null ? _heat.ChallanRupees : 0):N0}";
+            if (_eventText != null)
+            {
+                if (_challenges != null && _challenges.EventActive)
+                    _eventText.text = $"{_challenges.ActiveEventTitle}  ·  {_challenges.ActiveEventStatus}";
+                else
+                    _eventText.text = "DRIVE INTO GREEN PORTAL FOR EVENT";
+            }
+
+            // Animated meme toast pop-in/out (crisp fast pop-in so never faint!)
             if (_toastTimer > 0f)
             {
                 _toastTimer -= Time.unscaledDeltaTime;
-                float a = _toastTimer > 2.3f ? Mathf.InverseLerp(2.6f, 2.3f, _toastTimer)
-                        : (_toastTimer < 0.35f ? Mathf.InverseLerp(0f, 0.35f, _toastTimer) : 1f);
+                float a = _toastTimer > 2.48f ? Mathf.InverseLerp(2.6f, 2.48f, _toastTimer)
+                        : (_toastTimer < 0.25f ? Mathf.InverseLerp(0f, 0.25f, _toastTimer) : 1f);
                 _toastGroup.alpha = a;
-                float scale = 0.92f + 0.08f * a;
+                float scale = 0.94f + 0.06f * a;
                 _toastRect.localScale = new Vector3(scale, scale, 1f);
             }
             else if (_toastGroup.alpha > 0f)
@@ -134,18 +179,32 @@ namespace F1India.UI
             _camText = MakeText(topLeft, "CamText", "CAM: CHASE  ·  DAY", 15, TextAnchor.MiddleLeft,
                 new Vector2(22, -20), new Vector2(360, 26), WoxsenPalette.RpmAmber, FontStyle.Bold,
                 null, new Vector2(0, 0.5f), new Vector2(0, 0.5f));
-            MakeText(topLeft, "ControlsHint", "WASD · SPACE Drift · SHIFT DRS · H Horn · C Cam · T Time · L Lights · R Reset · 1-5 Warp",
-                14, TextAnchor.MiddleLeft, new Vector2(36, -134), new Vector2(780, 26),
+            MakeText(topLeft, "ControlsHint", "WASD · SPACE Drift · SHIFT DRS · H Horn · C Cam · T Weather · L Lights · ESC Menu · 1-5 Warp",
+                14, TextAnchor.MiddleLeft, new Vector2(36, -134), new Vector2(860, 26),
                 WoxsenPalette.GoalWhite, FontStyle.Normal, cgo.transform, new Vector2(0, 1), new Vector2(0, 1));
+
+            // --- TOP-RIGHT: GTA Heat Stars, ₹ Challan & Active Event Pod ---
+            _heatPod = MakePanel(cgo.transform, "HeatPod", new Vector2(1, 1), new Vector2(1, 1),
+                new Vector2(-36, -34), new Vector2(360, 96), WoxsenPalette.HudBg, 0.90f);
+            MakeStrip(_heatPod, new Vector2(354, 0), new Vector2(6, 96), WoxsenPalette.RpmAmber);
+            _starsText = MakeText(_heatPod, "HeatStars", "☆☆☆☆☆", 28, TextAnchor.MiddleRight,
+                new Vector2(-20, 20), new Vector2(220, 36), WoxsenPalette.HudBorder, FontStyle.Bold,
+                null, new Vector2(1, 0.5f), new Vector2(1, 0.5f));
+            _challanText = MakeText(_heatPod, "ChallanText", "CHALLAN ₹0", 15, TextAnchor.MiddleLeft,
+                new Vector2(18, 18), new Vector2(190, 26), WoxsenPalette.RpmAmber, FontStyle.Bold,
+                null, new Vector2(0, 0.5f), new Vector2(0, 0.5f));
+            _eventText = MakeText(_heatPod, "EventStatus", "DRIVE INTO GREEN PORTAL FOR EVENT", 13, TextAnchor.MiddleRight,
+                new Vector2(-20, -22), new Vector2(328, 26), WoxsenPalette.GoalWhite, FontStyle.Bold,
+                null, new Vector2(1, 0.5f), new Vector2(1, 0.5f));
 
             // --- BOTTOM-RIGHT: F1 Broadcast Telemetry Pod ---
             var pod = MakePanel(cgo.transform, "TelemetryPod", new Vector2(1, 0), new Vector2(1, 0),
-                new Vector2(-36, 36), new Vector2(360, 148), WoxsenPalette.HudBg, 0.88f);
-            MakeStrip(pod, new Vector2(0, 144), new Vector2(360, 4), WoxsenPalette.WoxsenCoral);
+                new Vector2(-36, 36), new Vector2(416, 148), WoxsenPalette.HudBg, 0.88f);
+            MakeStrip(pod, new Vector2(0, 144), new Vector2(416, 4), WoxsenPalette.WoxsenCoral);
 
             // RPM Fill Bar
             var rpmBg = MakePanel(pod, "RpmBg", new Vector2(0.5f, 1), new Vector2(0.5f, 1),
-                new Vector2(0, -18), new Vector2(328, 12), WoxsenPalette.HudBorder, 1f);
+                new Vector2(0, -18), new Vector2(380, 12), WoxsenPalette.HudBorder, 1f);
             var rpmFillGo = new GameObject("RpmFill");
             rpmFillGo.transform.SetParent(rpmBg, false);
             var rpmRt = rpmFillGo.AddComponent<RectTransform>();
@@ -172,29 +231,50 @@ namespace F1India.UI
             _gearText = MakeText(gearBox, "GearValue", "1", 50, TextAnchor.MiddleCenter,
                 Vector2.zero, new Vector2(84, 72), WoxsenPalette.GoalWhite, FontStyle.Bold);
 
-            // DRS Pill & Surface Tag
+            // DRS Pill, DRAFT Pill, Drift Charge bar & Surface Tag
             var drsGo = MakePanel(pod, "DrsBadge", new Vector2(0, 0), new Vector2(0, 0),
-                new Vector2(118, 16), new Vector2(68, 26), WoxsenPalette.HudBorder, 1f);
+                new Vector2(118, 16), new Vector2(58, 26), WoxsenPalette.HudBorder, 1f);
             _drsBadge = drsGo.GetComponent<Image>();
-            _drsText = MakeText(drsGo, "DrsText", "DRS", 14, TextAnchor.MiddleCenter,
-                Vector2.zero, new Vector2(68, 26), WoxsenPalette.GoalWhite, FontStyle.Bold);
+            _drsText = MakeText(drsGo, "DrsText", "DRS", 13, TextAnchor.MiddleCenter,
+                Vector2.zero, new Vector2(58, 26), WoxsenPalette.GoalWhite, FontStyle.Bold);
 
-            _surfaceText = MakeText(pod, "SurfaceText", "ASPHALT", 14, TextAnchor.MiddleRight,
-                new Vector2(-78, -48), new Vector2(104, 22), WoxsenPalette.GoalWhite, FontStyle.Bold,
+            var draftGo = MakePanel(pod, "DraftBadge", new Vector2(0, 0), new Vector2(0, 0),
+                new Vector2(182, 16), new Vector2(66, 26), WoxsenPalette.HudBorder, 1f);
+            _draftBadge = draftGo.GetComponent<Image>();
+            _draftText = MakeText(draftGo, "DraftText", "DRAFT", 12, TextAnchor.MiddleCenter,
+                Vector2.zero, new Vector2(66, 26), WoxsenPalette.AlloyRim, FontStyle.Bold);
+
+            var driftBg = MakePanel(pod, "DriftBg", new Vector2(0.5f, 1), new Vector2(0.5f, 1),
+                new Vector2(0, -34), new Vector2(380, 5), WoxsenPalette.HudBorder, 1f);
+            var driftFillGo = new GameObject("DriftFill");
+            driftFillGo.transform.SetParent(driftBg, false);
+            var dRt = driftFillGo.AddComponent<RectTransform>();
+            dRt.anchorMin = Vector2.zero; dRt.anchorMax = Vector2.one;
+            dRt.offsetMin = Vector2.zero; dRt.offsetMax = Vector2.zero;
+            _driftFill = driftFillGo.AddComponent<Image>();
+            _driftFill.sprite = _whiteSprite;
+            _driftFill.type = Image.Type.Filled;
+            _driftFill.fillMethod = Image.FillMethod.Horizontal;
+            _driftFill.fillAmount = 0f;
+            _driftFill.color = WoxsenPalette.RpmAmber;
+
+            _surfaceText = MakeText(pod, "SurfaceText", "ASPHALT", 13, TextAnchor.MiddleRight,
+                new Vector2(-82, -48), new Vector2(96, 22), WoxsenPalette.GoalWhite, FontStyle.Bold,
                 null, new Vector2(1, 0.5f), new Vector2(1, 0.5f));
 
-            // --- TOP-CENTER: Meme Toast ---
+            // --- TOP-CENTER: High-Contrast Meme Toast ---
             var toast = MakePanel(cgo.transform, "MemeToast", new Vector2(0.5f, 1), new Vector2(0.5f, 1),
-                new Vector2(0, -40), new Vector2(540, 68), WoxsenPalette.HudBg, 0.92f);
+                new Vector2(0, -40), new Vector2(560, 74), WoxsenPalette.HudBg, 0.96f);
             _toastRect = toast.GetComponent<RectTransform>();
             _toastGroup = toast.gameObject.AddComponent<CanvasGroup>();
             _toastGroup.alpha = 0f;
-            MakeStrip(toast, new Vector2(0, 0), new Vector2(8, 68), WoxsenPalette.RpmAmber);
+            MakeStrip(toast, new Vector2(0, 0), new Vector2(8, 74), WoxsenPalette.RpmAmber);
+            MakeStrip(toast, new Vector2(0, 70), new Vector2(560, 4), WoxsenPalette.WoxsenCoral);
             _toastTag = MakeText(toast, "ToastTag", "MEME", 14, TextAnchor.MiddleLeft,
-                new Vector2(24, 15), new Vector2(490, 20), WoxsenPalette.RpmAmber, FontStyle.Bold,
+                new Vector2(24, 16), new Vector2(510, 22), WoxsenPalette.RpmAmber, FontStyle.Bold,
                 null, new Vector2(0, 0.5f), new Vector2(0, 0.5f));
-            _toastTitle = MakeText(toast, "ToastMsg", "HORN OK PLEASE", 24, TextAnchor.MiddleLeft,
-                new Vector2(24, -10), new Vector2(490, 34), WoxsenPalette.GoalWhite, FontStyle.Bold,
+            _toastTitle = MakeText(toast, "ToastMsg", "HORN OK PLEASE", 25, TextAnchor.MiddleLeft,
+                new Vector2(24, -12), new Vector2(510, 36), WoxsenPalette.GoalWhite, FontStyle.Bold,
                 null, new Vector2(0, 0.5f), new Vector2(0, 0.5f));
         }
 
@@ -250,6 +330,9 @@ namespace F1India.UI
             txt.color = col;
             txt.fontStyle = style;
             txt.raycastTarget = false;
+            var sh = go.AddComponent<Shadow>();
+            sh.effectColor = new Color(0f, 0f, 0f, 0.72f);
+            sh.effectDistance = new Vector2(1.5f, -1.5f);
             return txt;
         }
     }

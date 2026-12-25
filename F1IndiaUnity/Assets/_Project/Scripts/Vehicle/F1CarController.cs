@@ -27,6 +27,7 @@ namespace F1India.Vehicle
             public string Name;
             public Transform Mount;
             public Transform Visual;
+            public Transform Wishbone;
             public bool IsFront;
             public bool IsLeft;
             public float Radius;
@@ -41,6 +42,7 @@ namespace F1India.Vehicle
         public WheelRig[] Wheels;
         public Transform VisualBody;
         public Transform DrsFlap;
+        public Transform SteeringWheel;
 
         [Header("Suspension")]
         public float RestLength = 0.48f;
@@ -95,7 +97,9 @@ namespace F1India.Vehicle
         public float DriftCharge { get; private set; }
         public int DriftDirection { get; private set; }
         public float DriftBoostTimer { get; private set; }
-        public string CurrentZone { get; private set; } = "ENTRANCE PARKWAY";
+        public float SlipstreamFactor { get; private set; }
+        public float CurrentWetness { get; private set; }
+        public string CurrentZone { get; private set; } = "FINANCIAL DISTRICT";
 
         public event Action OnHornPressed;
         public event Action<float> OnImpact;
@@ -115,6 +119,8 @@ namespace F1India.Vehicle
         private float _overspeedToastCooldown;
         private float _treeToastCooldown;
         private float _vehicleCrashToastCooldown;
+        private float _slipstreamToastCooldown;
+        private F1India.Rendering.WoxsenAtmosphereController _atmo;
         private Vector3 _prevVelocity;
         private float _crashWobbleTimer;
         private float _crashWobbleDir;
@@ -206,6 +212,7 @@ namespace F1India.Vehicle
             if (_overspeedToastCooldown > 0f) _overspeedToastCooldown -= Time.deltaTime;
             if (_treeToastCooldown > 0f) _treeToastCooldown -= Time.deltaTime;
             if (_vehicleCrashToastCooldown > 0f) _vehicleCrashToastCooldown -= Time.deltaTime;
+            if (_slipstreamToastCooldown > 0f) _slipstreamToastCooldown -= Time.deltaTime;
             if (_crashWobbleTimer > 0f) _crashWobbleTimer -= Time.deltaTime;
             if (DriftBoostTimer > 0f) DriftBoostTimer -= Time.deltaTime;
 
@@ -260,17 +267,17 @@ namespace F1India.Vehicle
                 WarpTo(upPos, yaw, "BACK ON TRACK");
             }
 
-            // Quick warp points across Woxsen University & NH-65
+            // Quick warp points — Hyderabad City is primary, NH-65 & Woxsen University connected West!
             if (kb.digit1Key.wasPressedThisFrame)
-                WarpTo(new Vector3(118f, 0.9f, 226f), 206f, "MAIN GATE PARKWAY");
+                WarpTo(new Vector3(2085f, 0.85f, -143.55f), 90f, "HYDERABAD · FINANCIAL DISTRICT");
             else if (kb.digit2Key.wasPressedThisFrame)
-                WarpTo(new Vector3(95f, 0.9f, -72f), 90f, "ADMIN & SUNKEN AMPHITHEATER");
+                WarpTo(new Vector3(2390f, 0.85f, -143.55f), 90f, "HYDERABAD · GRAND ROUNDABOUT");
             else if (kb.digit3Key.wasPressedThisFrame)
-                WarpTo(new Vector3(-52f, 0.9f, -535f), 90f, "HOSTEL DECLINE & 15F TOWERS");
+                WarpTo(new Vector3(2530f, 0.85f, 136.45f), 0f, "HYDERABAD · HITEC CITY");
             else if (kb.digit4Key.wasPressedThisFrame)
-                WarpTo(new Vector3(235f, 0.9f, 250f), 103f, "NH-65 -> HYDERABAD");
+                WarpTo(new Vector3(1120f, 0.85f, 65f), 103f, "NH-65 EXPRESSWAY");
             else if (kb.digit5Key.wasPressedThisFrame)
-                WarpTo(new Vector3(2060f, 0.85f, -143.55f), 90f, "HYDERABAD STREET CIRCUIT");
+                WarpTo(new Vector3(118f, 0.90f, 226f), 206f, "WOXSEN UNIVERSITY CAMPUS");
         }
 
         private void FixedUpdate()
@@ -293,13 +300,36 @@ namespace F1India.Vehicle
             if (_crashWobbleTimer > 0f)
                 _currentSteerAngle += Mathf.Sin(_crashWobbleTimer * 34f) * (_crashWobbleTimer / 0.35f) * 6.5f * _crashWobbleDir;
 
-            float maxSpeedMs = ((IsDrsActive || DriftBoostTimer > 0f) ? DrsTopSpeedKmh : TopSpeedKmh) / 3.6f;
+            if (_atmo == null) _atmo = FindAnyObjectByType<F1India.Rendering.WoxsenAtmosphereController>();
+            CurrentWetness = _atmo != null ? _atmo.CurrentWetness : 0f;
+
+            // Aerodynamic slipstream / drafting tow behind moving trucks, buses & sedans
+            bool drafting = false;
+            if (IsGrounded && SpeedKmh > 70f)
+            {
+                if (Physics.SphereCast(transform.position + up * 0.9f, 1.6f, fwd, out RaycastHit draftHit, 32f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    var leadVeh = draftHit.collider != null ? draftHit.collider.GetComponentInParent<F1India.Hazards.CrashableVehicle>() : null;
+                    if (leadVeh != null && !leadVeh.IsCrashed && Vector3.Dot(fwd, leadVeh.transform.forward) > 0.55f)
+                        drafting = true;
+                }
+            }
+            SlipstreamFactor = Mathf.MoveTowards(SlipstreamFactor, drafting ? 1f : 0f, dt * (drafting ? 1.8f : 1.4f));
+            if (drafting && SlipstreamFactor > 0.35f && _slipstreamToastCooldown <= 0f)
+            {
+                _slipstreamToastCooldown = 5.5f;
+                OnToastEvent?.Invoke("SLIPSTREAM TOW!", "DRAFT");
+            }
+
+            float maxSpeedMs = (((IsDrsActive || DriftBoostTimer > 0f) ? DrsTopSpeedKmh : TopSpeedKmh) + 22f * SlipstreamFactor) / 3.6f;
             float surfaceGrip = CurrentSurface switch
             {
                 DriveSurface.Offroad => OffroadGripFactor,
                 DriveSurface.Grass => GrassGripFactor,
-                _ => 1f
+                _ => Mathf.Lerp(1.0f, 0.80f, CurrentWetness)
             };
+            // Dynamic longitudinal weight transfer (braking loads front bite, throttle plants rear!)
+            float loadShift = Mathf.Clamp(ThrottleInput * 0.08f - (BrakeInput ? 0.14f : 0f), -0.14f, 0.10f);
 
             int groundedCount = 0;
             float compSum = 0f;
@@ -368,7 +398,7 @@ namespace F1India.Vehicle
                     float slipRatio = Mathf.Clamp01(Mathf.Abs(latVel) / Mathf.Max(3.5f, SpeedMs + 1f));
                     if (slipRatio > maxSlip) maxSlip = slipRatio;
 
-                    float grip = w.IsFront ? FrontLateralGrip : RearLateralGrip;
+                    float grip = w.IsFront ? FrontLateralGrip * (1f - loadShift) : RearLateralGrip * (1f + loadShift);
                     if (!w.IsFront && (HandbrakeInput || _arcadeDriftActive)) grip *= DriftRearGripFactor;
                     grip *= surfaceGrip;
 
@@ -392,7 +422,7 @@ namespace F1India.Vehicle
                         if (ForwardSpeedMs < maxSpeedMs)
                         {
                             float falloff = Mathf.Clamp01(1f - Mathf.Pow(Mathf.Max(0f, ForwardSpeedMs) / maxSpeedMs, 2.0f));
-                            float mult = (IsDrsActive || DriftBoostTimer > 0f) ? DrsForceMultiplier : 1f;
+                            float mult = ((IsDrsActive || DriftBoostTimer > 0f) ? DrsForceMultiplier : 1f) * (1f + 0.18f * SlipstreamFactor);
                             float lowRamp = 0.65f + 0.35f * Mathf.Clamp01(SpeedKmh / 24f);
                             force = thr * EngineForce * driveShare * mult * lowRamp * (0.38f + 0.62f * falloff);
                         }
@@ -627,8 +657,25 @@ namespace F1India.Vehicle
                     w.SpinAngle += (ForwardSpeedMs / radius) * Mathf.Rad2Deg * dt;
                     float steerYaw = w.IsFront ? _currentSteerAngle : 0f;
                     w.Visual.localRotation = Quaternion.Euler(w.SpinAngle, steerYaw, 0f);
+
+                    // Orient articulated carbon suspension wishbone toward live wheel hub height
+                    if (w.Wishbone != null)
+                    {
+                        float innerX = w.IsLeft ? -0.32f : 0.32f;
+                        Vector3 innerPt = new Vector3(innerX, 0.42f, w.Mount.localPosition.z);
+                        Vector3 outerPt = w.Visual.localPosition;
+                        Vector3 mid = (innerPt + outerPt) * 0.5f;
+                        Vector3 span = outerPt - innerPt;
+                        w.Wishbone.localPosition = mid;
+                        float len = Mathf.Max(0.2f, span.magnitude);
+                        w.Wishbone.localScale = new Vector3(len, 0.045f, 0.075f);
+                        w.Wishbone.localRotation = Quaternion.FromToRotation(Vector3.right, w.IsLeft ? -span.normalized : span.normalized);
+                    }
                 }
             }
+
+            if (SteeringWheel != null)
+                SteeringWheel.localRotation = Quaternion.Euler(22f, 0f, -_currentSteerAngle * 2.8f);
 
             // Subtle dynamic chassis pitch (squat/dive) & cornering roll
             if (VisualBody != null)
@@ -743,11 +790,20 @@ namespace F1India.Vehicle
                     Vector3 dvOther = impactDir * (j / m2) + relVel * 0.16f;
                     crashable.TriggerCrash(hitPt, impactDir, dvOther, impactSpeed, isPlayerHit: true);
 
-                    // Override PhysX's harsh infinite-mass wall rebound with true mass-ratio reaction on PLAYER
+                    // Override PhysX's harsh infinite-mass wall rebound with true mass-ratio reaction + light-vehicle plow feel!
                     float massRatio = Mathf.Clamp(m2 / (m1 + m2), 0.15f, 0.90f);
-                    Vector3 dvPlayer = -impactDir * (j / m1);
+                    float plowScale = crashable.VehicleKind switch
+                    {
+                        "Scooter" => 0.32f,
+                        "Auto" => 0.45f,
+                        "ParkedCar" => 0.72f,
+                        "Sedan" => 0.78f,
+                        "Hatchback" => 0.78f,
+                        _ => 1.0f
+                    };
+                    Vector3 dvPlayer = -impactDir * ((j / m1) * plowScale);
                     Vector3 newPlayerVel = v1 + dvPlayer;
-                    float scrapeDrag = Mathf.Lerp(0.94f, 0.86f, massRatio);
+                    float scrapeDrag = Mathf.Lerp(0.96f, 0.88f, massRatio * plowScale);
                     newPlayerVel.x *= scrapeDrag;
                     newPlayerVel.z *= scrapeDrag;
                     newPlayerVel.y = Mathf.Clamp(newPlayerVel.y, -2.5f, 2.5f);

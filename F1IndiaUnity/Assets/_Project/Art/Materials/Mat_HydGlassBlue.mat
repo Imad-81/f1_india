@@ -117,6 +117,7 @@ Material:
     - _GlossMapScale: 0
     - _Glossiness: 0
     - _GlossyReflections: 0
+    - _InteriorDepth: 0.65
     - _Metallic: 0.45
     - _NightGlow: 0
     - _OcclusionStrength: 0.82

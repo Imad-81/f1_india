@@ -31,7 +31,9 @@ Material:
     - _CloudScale: 1.2
     - _CloudSpeed: 0.012
     - _Exposure: 1.06
+    - _LightningFlash: 0
     - _NightFactor: 0
+    - _StormFactor: 0
     - _SunDisk: 2
     - _SunHalo: 0.42
     - _SunSize: 0.028

@@ -40,15 +40,20 @@ namespace F1India.Hazards
             public float CurrentSpeed;
             public float Length;
             public bool NearMissTriggered;
+            public float EvasiveOffset;
             public CrashableVehicle Crashable;
         }
 
         private readonly List<Agent> _agents = new List<Agent>();
         private readonly List<int> _exitCandidates = new List<int>(4);
         private F1CarController _car;
+        private F1India.Rendering.WoxsenAtmosphereController _atmo;
         private Transform _poolRoot;
         private float _nearMissCooldown;
         private float _hornToastCooldown;
+        private Light[] _trafficHeadlights;
+        private Light[] _trafficBrakelights;
+        private float _nextLightAssignTime;
 
         public int ActiveVehicleCount
         {
@@ -83,7 +88,42 @@ namespace F1India.Hazards
             if (CityGen == null) CityGen = GetComponent<HyderabadCityGenerator>();
             _poolRoot = new GameObject("Traffic_Pool").transform;
             _poolRoot.SetParent(transform, false);
+            EnsureTrafficLightPool();
             SpawnPool();
+        }
+
+        private void EnsureTrafficLightPool()
+        {
+            var root = new GameObject("__TrafficLightPool").transform;
+            root.SetParent(transform, false);
+            _trafficHeadlights = new Light[6];
+            for (int i = 0; i < 6; i++)
+            {
+                var go = new GameObject($"TrafHL_{i}");
+                go.transform.SetParent(root, false);
+                var pt = go.AddComponent<Light>();
+                pt.type = LightType.Point;
+                pt.color = F1India.Core.WoxsenPalette.HeadlightWhite;
+                pt.range = 24f;
+                pt.intensity = 32f;
+                pt.shadows = LightShadows.None;
+                pt.enabled = false;
+                _trafficHeadlights[i] = pt;
+            }
+            _trafficBrakelights = new Light[2];
+            for (int i = 0; i < 2; i++)
+            {
+                var go = new GameObject($"TrafBL_{i}");
+                go.transform.SetParent(root, false);
+                var pt = go.AddComponent<Light>();
+                pt.type = LightType.Point;
+                pt.color = F1India.Core.WoxsenPalette.TaillightRed;
+                pt.range = 14f;
+                pt.intensity = 20f;
+                pt.shadows = LightShadows.None;
+                pt.enabled = false;
+                _trafficBrakelights[i] = pt;
+            }
         }
 
         private void OnDestroy()
@@ -196,6 +236,9 @@ namespace F1India.Hazards
                 if (ag.Crashable != null && ag.Crashable.IsCrashed) continue;
                 if ((ag.Go.transform.position - cp).sqrMagnitude < 45f * 45f)
                 {
+                    var m = ag;
+                    m.EvasiveOffset = 1.6f;
+                    _agents[i] = m;
                     _hornToastCooldown = 2.5f;
                     _car.TriggerToast("HORN OK PLEASE!", "HYDERABAD TRAFFIC");
                     return;
@@ -214,12 +257,28 @@ namespace F1India.Hazards
                 _car = FindAnyObjectByType<F1CarController>();
                 if (_car != null) _car.OnHornPressed += HandlePlayerHorn;
             }
+            if (_atmo == null) _atmo = FindAnyObjectByType<F1India.Rendering.WoxsenAtmosphereController>();
             if (_car == null || CityGen == null || _agents.Count == 0) return;
+
+            // Deterministic 14s intersection traffic signal cycle (NS green 0..6.5s, EW green 7..13.5s)
+            float sigCycle = Time.time % 14f;
+            bool nsGreen = sigCycle < 6.5f;
+            bool ewGreen = sigCycle >= 7.0f && sigCycle < 13.5f;
 
             Vector3 carPos = _car.transform.position;
             Vector3 carFwd = _car.transform.forward;
             bool inCity = carPos.x > CityGen.CityOrigin.x - 160f;
             float b = CityGen.BlockSize;
+
+            if (inCity && Time.unscaledTime >= _nextLightAssignTime)
+            {
+                _nextLightAssignTime = Time.unscaledTime + 0.15f;
+                AssignMovingTrafficLights(carPos);
+            }
+            else if (!inCity)
+            {
+                DisableTrafficLights();
+            }
 
             for (int i = 0; i < _agents.Count; i++)
             {
@@ -282,8 +341,11 @@ namespace F1India.Hazards
                     if (Vector3.Dot(myFwd, toCar / cd) > 0.75f)
                         targetSpeed = Mathf.Min(targetSpeed, ag.BaseSpeed * Mathf.Clamp01((cd - 4.5f) / 10f));
                 }
-
-                ag.CurrentSpeed = Mathf.Lerp(ag.CurrentSpeed, targetSpeed, dt * 6f);
+                // Reactive evasion toward shoulder when player charges within 28m
+                if (carDistSq < 28f * 28f && _car.SpeedKmh > 55f)
+                    ag.EvasiveOffset = Mathf.MoveTowards(ag.EvasiveOffset, 1.55f, dt * 3.5f);
+                else
+                    ag.EvasiveOffset = Mathf.MoveTowards(ag.EvasiveOffset, 0f, dt * 0.85f);
 
                 CityGen.GetCellInfo(ag.CX, ag.CZ, out int mask, out var arch, out int rotSteps);
                 if (mask == 0)
@@ -292,6 +354,17 @@ namespace F1India.Hazards
                     _agents[i] = ag;
                     continue;
                 }
+
+                // Smart intersection traffic signals (Cross4Way & TJunction)
+                if ((arch == HyderabadCityGenerator.TileArchetype.Cross4Way || arch == HyderabadCityGenerator.TileArchetype.TJunction)
+                    && ag.T >= 0.08f && ag.T <= 0.24f)
+                {
+                    bool entryNS = (ag.EntryDir == DIR_N || ag.EntryDir == DIR_S);
+                    bool green = entryNS ? nsGreen : ewGreen;
+                    if (!green) targetSpeed = 0f;
+                }
+
+                ag.CurrentSpeed = Mathf.Lerp(ag.CurrentSpeed, targetSpeed, dt * 6f);
 
                 float segLen = EstimateSegmentLength(arch, ag.EntryDir, ag.ExitDir, b);
                 ag.T += (ag.CurrentSpeed * dt) / Mathf.Max(20f, segLen);
@@ -314,7 +387,7 @@ namespace F1India.Hazards
                     continue;
                 }
 
-                float laneOff = (ag.LaneSlot == 0) ? 4.2f : 8.0f;
+                float laneOff = ((ag.LaneSlot == 0) ? 4.2f : 8.0f) + ag.EvasiveOffset;
                 Vector3 pos = EvaluateTilePoint(ag.CX, ag.CZ, arch, rotSteps, ag.EntryDir, ag.ExitDir, laneOff, Mathf.Clamp01(ag.T));
                 Vector3 ahead = EvaluateTilePoint(ag.CX, ag.CZ, arch, rotSteps, ag.EntryDir, ag.ExitDir, laneOff, Mathf.Clamp01(ag.T + 0.035f));
                 Vector3 lookDir = ahead - pos;
@@ -645,5 +718,77 @@ namespace F1India.Hazards
             DIR_W => new Vector2Int(-1, 0),
             _     => Vector2Int.zero,
         };
+
+        private void DisableTrafficLights()
+        {
+            if (_trafficHeadlights != null)
+                for (int i = 0; i < _trafficHeadlights.Length; i++)
+                    if (_trafficHeadlights[i] != null) _trafficHeadlights[i].enabled = false;
+            if (_trafficBrakelights != null)
+                for (int i = 0; i < _trafficBrakelights.Length; i++)
+                    if (_trafficBrakelights[i] != null) _trafficBrakelights[i].enabled = false;
+        }
+
+        private void AssignMovingTrafficLights(Vector3 carPos)
+        {
+            bool lightsOn = _atmo != null && _atmo.ActivePreset != F1India.Rendering.TimeOfDayPreset.Afternoon;
+            if (!lightsOn) { DisableTrafficLights(); return; }
+
+            int[] bestIdx = new int[6];
+            float[] bestD = new float[6];
+            for (int k = 0; k < 6; k++) { bestIdx[k] = -1; bestD[k] = 140f * 140f; }
+
+            for (int i = 0; i < _agents.Count; i++)
+            {
+                var ag = _agents[i];
+                if (ag.Go == null || !ag.Go.activeSelf) continue;
+                if (ag.Crashable != null && ag.Crashable.IsCrashed) continue;
+                float d2 = (ag.Go.transform.position - carPos).sqrMagnitude;
+                if (d2 >= bestD[5]) continue;
+                int ins = 5;
+                while (ins > 0 && d2 < bestD[ins - 1])
+                {
+                    bestD[ins] = bestD[ins - 1];
+                    bestIdx[ins] = bestIdx[ins - 1];
+                    ins--;
+                }
+                bestD[ins] = d2;
+                bestIdx[ins] = i;
+            }
+
+            if (_trafficHeadlights != null)
+            {
+                for (int k = 0; k < _trafficHeadlights.Length; k++)
+                {
+                    var pt = _trafficHeadlights[k];
+                    if (pt == null) continue;
+                    if (bestIdx[k] >= 0)
+                    {
+                        Transform tr = _agents[bestIdx[k]].Go.transform;
+                        pt.transform.position = tr.position + tr.forward * 2.8f + Vector3.up * 1.15f;
+                        pt.enabled = true;
+                    }
+                    else pt.enabled = false;
+                }
+            }
+
+            if (_trafficBrakelights != null)
+            {
+                for (int k = 0; k < _trafficBrakelights.Length; k++)
+                {
+                    var pt = _trafficBrakelights[k];
+                    if (pt == null) continue;
+                    if (bestIdx[k] >= 0)
+                    {
+                        var ag = _agents[bestIdx[k]];
+                        Transform tr = ag.Go.transform;
+                        pt.transform.position = tr.position - tr.forward * (ag.Length * 0.55f) + Vector3.up * 0.95f;
+                        pt.intensity = ag.CurrentSpeed < 3f ? 32f : 16f;
+                        pt.enabled = true;
+                    }
+                    else pt.enabled = false;
+                }
+            }
+        }
     }
 }

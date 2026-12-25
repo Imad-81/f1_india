@@ -40,24 +40,19 @@ public static class SetupF1Car
             if (existing != null) Object.DestroyImmediate(existing);
         }
 
-        // Compute exact asphalt lane center on Entrance Parkway just south of Main Gate!
-        // EntranceAvenue goes from (146.45, 287.1) -> (17.4, 33.35); median half=6.5m, lane half=5.25m => offset 11.75m
-        Vector2 startP = new Vector2(101f * 1.45f, 198f * 1.45f);
-        Vector2 endP = new Vector2(12f * 1.45f, 23f * 1.45f);
-        Vector2 dir = (endP - startP).normalized;
-        Vector2 perp = new Vector2(-dir.y, dir.x); // left side of SSW direction (east carriageway)
-        Vector2 spawnXZ = Vector2.Lerp(startP, endP, 0.25f) + perp * 11.75f;
-        float spawnYaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
+        // Default spawn: Hyderabad Financial District Boulevard facing DRS Boost Arch, Flyover & Skyline!
+        Vector2 spawnXZ = new Vector2(2085f, -143.55f);
+        float spawnYaw = 90f;
 
         // Instantiate prefab into scene
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
         var carInstance = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
         carInstance.name = "WoxsenF1Car";
-        carInstance.transform.position = new Vector3(spawnXZ.x, 0.65f, spawnXZ.y);
+        carInstance.transform.position = new Vector3(spawnXZ.x, 0.75f, spawnXZ.y);
         carInstance.transform.rotation = Quaternion.Euler(0f, spawnYaw, 0f);
         var carCtrl = carInstance.GetComponent<F1CarController>();
 
-        // Ensure Main Camera has CinemachineBrain + PostProcessing
+        // Ensure Main Camera has CinemachineBrain, SMAA High Anti-Aliasing & PostProcessing (NO Motion Blur!)
         var mainCam = Camera.main;
         if (mainCam == null)
         {
@@ -70,8 +65,18 @@ public static class SetupF1Car
         mainCam.farClipPlane = 4800f;
         var uacd = mainCam.GetComponent<UniversalAdditionalCameraData>() ?? mainCam.gameObject.AddComponent<UniversalAdditionalCameraData>();
         uacd.renderPostProcessing = true;
+        uacd.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+        uacd.antialiasingQuality = AntialiasingQuality.High;
         var brain = mainCam.GetComponent<CinemachineBrain>() ?? mainCam.gameObject.AddComponent<CinemachineBrain>();
         brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.EaseInOut, 0.35f);
+
+        // Enable 2x MSAA on PC_RPAsset for crisp wires, wings & skyscraper silhouettes
+        var pcRp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/PC_RPAsset.asset");
+        if (pcRp != null)
+        {
+            pcRp.msaaSampleCount = 2;
+            EditorUtility.SetDirty(pcRp);
+        }
 
         // Build Cinemachine 3 Multi-Angle Rig
         var rigRoot = new GameObject("F1_CameraRig");
@@ -139,11 +144,14 @@ public static class SetupF1Car
         cmNoseGo.AddComponent<CinemachineImpulseListener>();
         rig.NoseCam = cmNose;
 
-        // Wire HUD
+        // Wire HUD + Rotating Radar Minimap + [ESC] Realism Control Deck Pause Menu
         var hudGo = new GameObject("F1_TelemetryHUD");
         var hud = hudGo.AddComponent<F1TelemetryHUD>();
         hud.Car = carCtrl;
         hud.CameraRig = rig;
+        var radar = hudGo.AddComponent<F1MinimapHUD>();
+        radar.Car = carCtrl;
+        hudGo.AddComponent<WoxsenPauseMenu>();
 
         // Wire car headlights into WoxsenAtmosphereController if present in scene
         var atmo = Object.FindAnyObjectByType<WoxsenAtmosphereController>();
@@ -518,7 +526,34 @@ public static class SetupF1Car
         tailPt.color = WoxsenPalette.TaillightRed;
         tailPt.shadows = LightShadows.None;
 
-        // 4 wheel mounts & visual meshes (Blender -Y -> Unity +Z nose forward!)
+        // Cockpit F1 Steering Wheel with shift-light LED pips (visible in Nose/T-Cam!)
+        var steerWheel = new GameObject("SteeringWheel").transform;
+        steerWheel.SetParent(body, false);
+        steerWheel.localPosition = new Vector3(0f, 0.72f, 0.42f);
+        steerWheel.localRotation = Quaternion.Euler(22f, 0f, 0f);
+        void WheelBox(string wn, Vector3 wp, Vector3 ws, Material wm)
+        {
+            var c = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            c.name = wn;
+            Object.DestroyImmediate(c.GetComponent<Collider>());
+            c.transform.SetParent(steerWheel, false);
+            c.transform.localPosition = wp;
+            c.transform.localScale = ws;
+            var mr = c.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = wm;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+        }
+        Material matCarbon = mats.TryGetValue("Mat_CarbonFiber", out Material mc) ? mc : mats["Mat_SteelCharcoal"];
+        Material matLedR = mats.TryGetValue("Mat_BrakeGlow", out Material mb) ? mb : mats["Mat_WoxsenCoral"];
+        Material matLedW = mats["Mat_GoalWhite"];
+        WheelBox("WheelPlate", Vector3.zero, new Vector3(0.30f, 0.14f, 0.03f), matCarbon);
+        WheelBox("GripL", new Vector3(-0.15f, 0f, 0f), new Vector3(0.05f, 0.18f, 0.04f), matCarbon);
+        WheelBox("GripR", new Vector3( 0.15f, 0f, 0f), new Vector3(0.05f, 0.18f, 0.04f), matCarbon);
+        WheelBox("LED_L", new Vector3(-0.07f, 0.055f, -0.02f), new Vector3(0.04f, 0.02f, 0.015f), matLedW);
+        WheelBox("LED_C", new Vector3( 0.00f, 0.055f, -0.02f), new Vector3(0.04f, 0.02f, 0.015f), matLedW);
+        WheelBox("LED_R", new Vector3( 0.07f, 0.055f, -0.02f), new Vector3(0.04f, 0.02f, 0.015f), matLedR);
+
+        // 4 wheel mounts, visual meshes & articulated carbon suspension wishbones (Blender -Y -> Unity +Z nose forward!)
         var wheelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{CarModelsDir}/F1Car_Wheel.fbx");
         var specs = new (string name, Vector3 pos, bool front, bool left, Vector3 scale)[]
         {
@@ -542,11 +577,24 @@ public static class SetupF1Car
             vis.transform.localScale = sp.scale;
             EnforcePaletteMats(vis, mats);
 
+            // Articulated carbon wishbone strut connecting chassis inner anchor to wheel hub
+            var wish = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wish.name = $"Wishbone_{sp.name}";
+            Object.DestroyImmediate(wish.GetComponent<Collider>());
+            wish.transform.SetParent(root.transform, false);
+            float innerX = sp.left ? -0.32f : 0.32f;
+            wish.transform.localPosition = new Vector3((innerX + sp.pos.x) * 0.5f, 0.42f, sp.pos.z);
+            wish.transform.localScale = new Vector3(Mathf.Abs(sp.pos.x - innerX), 0.045f, 0.075f);
+            var wmr = wish.GetComponent<MeshRenderer>();
+            wmr.sharedMaterial = matCarbon;
+            wmr.shadowCastingMode = ShadowCastingMode.Off;
+
             wheels[i] = new F1CarController.WheelRig
             {
                 Name = sp.name,
                 Mount = mount,
                 Visual = vis.transform,
+                Wishbone = wish.transform,
                 IsFront = sp.front,
                 IsLeft = sp.left,
                 Radius = sp.front ? 0.36f : 0.38f,
@@ -557,9 +605,11 @@ public static class SetupF1Car
         ctrl.Wheels = wheels;
         ctrl.VisualBody = body;
         ctrl.DrsFlap = drs.transform;
+        ctrl.SteeringWheel = steerWheel;
         ctrl.ImpulseSource = root.AddComponent<CinemachineImpulseSource>();
 
         root.AddComponent<F1AudioSynth>();
+        root.AddComponent<WoxsenWorldAudio>();
         root.AddComponent<F1CarVFX>();
 
         return root;

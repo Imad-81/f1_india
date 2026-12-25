@@ -215,6 +215,24 @@ public static class BuildWoxsenCampus
         ConfigureUrpAsset();
         SetupLightingAndVolume(rootEnv, rootCams, skyMat);
 
+        // Attach sector culling & dynamic quality manager (Hyderabad is primary focus!)
+        if (rootEnv.GetComponent<WoxsenSectorStreamer>() == null)
+            rootEnv.gameObject.AddComponent<WoxsenSectorStreamer>();
+        if (rootEnv.GetComponent<WoxsenQualityManager>() == null)
+            rootEnv.gameObject.AddComponent<WoxsenQualityManager>();
+
+        // Apply BatchingStatic to immovable Woxsen architecture (skip dynamic cars, flags, traffic & Hyderabad)
+        foreach (var g in new[] { rootAcademic, rootHostels, rootSports, rootVillage })
+        {
+            foreach (Transform t in g.GetComponentsInChildren<Transform>(true))
+            {
+                string tn = t.name;
+                if (tn.StartsWith("Parked") || tn.Contains("Flagpole") || tn.Contains("Traffic_")) continue;
+                if (t.GetComponent<Rigidbody>() != null) continue;
+                GameObjectUtility.SetStaticEditorFlags(t.gameObject, StaticEditorFlags.BatchingStatic);
+            }
+        }
+
         AssetDatabase.SaveAssets();
         EditorSceneManager.SaveScene(scene, ScenePath);
         RegisterSceneInBuildSettings(ScenePath);
@@ -949,6 +967,45 @@ public static class BuildWoxsenCampus
                 resMat.EnableKeyword("_EMISSION");
                 resMat.SetColor("_EmissionColor", WoxsenPalette.ContactShadowDark * 0f);
                 EditorUtility.SetDirty(resMat);
+            }
+        }
+
+        // Upgrade asphalt road materials to Woxsen/RoadPBR (wet reflections, puddles & rain ripples!)
+        Shader roadPbrShader = Shader.Find("Woxsen/RoadPBR");
+        if (roadPbrShader != null)
+        {
+            foreach (string roadMatName in new[] { "Mat_AsphaltRoad", "Mat_HighwayAsphalt" })
+            {
+                if (!dict.TryGetValue(roadMatName, out Material rm) || rm == null) continue;
+                var baseCol = rm.GetColor("_BaseColor");
+                var baseMap = rm.GetTexture("_BaseMap");
+                var baseSc = rm.GetTextureScale("_BaseMap");
+                var nrmMap = rm.GetTexture("_BumpMap");
+                float bumpSc = rm.GetFloat("_BumpScale");
+                var mgMap = rm.GetTexture("_MetallicGlossMap");
+                float smooth = rm.GetFloat("_Smoothness");
+                float metal = rm.GetFloat("_Metallic");
+                var occMap = rm.GetTexture("_OcclusionMap");
+                float occStr = rm.GetFloat("_OcclusionStrength");
+
+                rm.shader = roadPbrShader;
+                rm.enableInstancing = true;
+                rm.SetColor("_BaseColor", baseCol);
+                rm.SetTexture("_BaseMap", baseMap);
+                rm.SetTextureScale("_BaseMap", baseSc);
+                rm.SetFloat("_Metallic", metal);
+                rm.SetFloat("_Smoothness", smooth);
+                if (nrmMap != null) { rm.EnableKeyword("_NORMALMAP"); rm.SetTexture("_BumpMap", nrmMap); rm.SetFloat("_BumpScale", bumpSc); rm.SetTextureScale("_BumpMap", baseSc); }
+                else rm.DisableKeyword("_NORMALMAP");
+                if (mgMap != null) { rm.EnableKeyword("_METALLICSPECGLOSSMAP"); rm.SetTexture("_MetallicGlossMap", mgMap); rm.SetTextureScale("_MetallicGlossMap", baseSc); }
+                else rm.DisableKeyword("_METALLICSPECGLOSSMAP");
+                if (occMap != null) { rm.EnableKeyword("_OCCLUSIONMAP"); rm.SetTexture("_OcclusionMap", occMap); rm.SetFloat("_OcclusionStrength", occStr); rm.SetTextureScale("_OcclusionMap", baseSc); }
+                else rm.DisableKeyword("_OCCLUSIONMAP");
+                rm.SetFloat("_WheelTrackGloss", 0.42f);
+                rm.SetFloat("_PuddleScale", 0.045f);
+                rm.SetFloat("_WetDarken", 0.62f);
+                rm.SetFloat("_WetReflectionBoost", 1.45f);
+                EditorUtility.SetDirty(rm);
             }
         }
 
@@ -1970,6 +2027,13 @@ public static class BuildWoxsenCampus
                 "Hyd_Traffic_Auto", "Hyd_Traffic_Sedan", "Hyd_Traffic_Bus", "Hyd_Traffic_Truck", "Hyd_Traffic_Scooter"
             ).ToArray();
             traffic.TrafficCount = 52;
+
+            var crowd = cityGo.AddComponent<F1India.Hazards.WoxsenCrowdManager>();
+            crowd.CityGen = gen;
+            crowd.CrowdCount = 80;
+
+            cityGo.AddComponent<F1India.Hazards.WoxsenHeatManager>();
+            cityGo.AddComponent<F1India.Track.WoxsenChallengeManager>();
         }
     }
 

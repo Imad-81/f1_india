@@ -15,6 +15,8 @@ Shader "Woxsen/ProceduralCloudSky"
         _CloudScale      ("Cloud Scale", Range(0.3, 4.0)) = 1.35
         _NightFactor     ("Night Factor", Range(0.0, 1.0)) = 0.0
         _Exposure        ("Exposure", Range(0.2, 3.0)) = 1.10
+        _StormFactor     ("Monsoon Storm Factor", Range(0.0, 1.0)) = 0.0
+        _LightningFlash  ("Lightning Flash", Range(0.0, 1.0)) = 0.0
     }
 
     SubShader
@@ -54,6 +56,8 @@ Shader "Woxsen/ProceduralCloudSky"
                 float _CloudScale;
                 float _NightFactor;
                 float _Exposure;
+                float _StormFactor;
+                float _LightningFlash;
             CBUFFER_END
 
             // Global cloud shadow offset synced by WoxsenAtmosphereController
@@ -173,8 +177,8 @@ Shader "Woxsen/ProceduralCloudSky"
                     float detail = Fbm(cloudUV * 2.35 - drift * 1.6);
                     float raw = saturate((base * 0.72 + detail * 0.28 - 0.30) / 0.36);
 
-                    float thresh = lerp(0.76, 0.24, _CloudCoverage);
-                    float cloudAlpha = smoothstep(thresh, thresh + 0.22, raw);
+                    float thresh = lerp(0.76, 0.24, saturate(_CloudCoverage + _StormFactor * 0.36));
+                    float cloudAlpha = smoothstep(thresh, thresh + lerp(0.22, 0.16, _StormFactor), raw);
 
                     // High wispy cirrus layer
                     float cirrusN = Fbm(cloudUV * float2(1.2, 2.9) * 0.7 + drift * 0.4);
@@ -191,7 +195,11 @@ Shader "Woxsen/ProceduralCloudSky"
                     float forwardGlow = pow(saturate(sunDot), 6.0) * (1.0 - cloudAlpha * 0.45) * 0.65;
 
                     half3 cloudCol = lerp(_CloudShadowColor.rgb, _CloudColor.rgb, lightSample);
-                    cloudCol += _SunColor.rgb * (forwardGlow * sunVis);
+                    // Brooding monsoon thunderheads + distant sheet-lightning glow
+                    half3 stormCol = lerp(half3(0.08, 0.11, 0.16), half3(0.24, 0.29, 0.37), lightSample);
+                    cloudCol = lerp(cloudCol, stormCol, _StormFactor);
+                    cloudCol += half3(0.76, 0.86, 1.0) * (_LightningFlash * (0.45 + 0.85 * lightSample) * cloudAlpha);
+                    cloudCol += _SunColor.rgb * (forwardGlow * sunVis * (1.0 - _StormFactor * 0.8));
 
                     // Keep towering clouds visible right above the hills & Hyderabad skyline
                     float horizonFade = smoothstep(0.015, 0.14, dir.y);

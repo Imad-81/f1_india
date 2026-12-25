@@ -15,14 +15,17 @@ namespace F1India.Vehicle
         private F1CarController _car;
         private ParticleSystem _smokeL, _smokeR;
         private ParticleSystem _dustL, _dustR;
+        private ParticleSystem _sprayL, _sprayR;
         private ParticleSystem _sparks;
         private ParticleSystem _drsTrail;
         private ParticleSystem _crashSteam;
         private TrailRenderer _skidL, _skidR;
         private Material _volSmokeMat;
         private Material _volDustMat;
+        private Material _volSprayMat;
         private Material _softParticleMat;
         private Material _skidTrailMat;
+        private F1India.Rendering.WoxsenAtmosphereController _atmo;
 
         private Light _headlightL;
         private Light _headlightR;
@@ -45,6 +48,7 @@ namespace F1India.Vehicle
             _softParticleMat = CreateSoftParticleMaterial();
             _volSmokeMat = CreateVolumetricSmokeMaterial("Mat_VolSmoke_Runtime", WoxsenPalette.SkidSmoke, WoxsenPalette.ShadowAmbient, 0.55f);
             _volDustMat = CreateVolumetricSmokeMaterial("Mat_VolDust_Runtime", WoxsenPalette.DustOchre, WoxsenPalette.GroundBounce, 0.42f);
+            _volSprayMat = CreateVolumetricSmokeMaterial("Mat_VolSpray_Runtime", WoxsenPalette.FresnelSkyRim, WoxsenPalette.ShadowAmbient, 0.65f);
             _skidTrailMat = CreateSkidTrailMaterial();
 
             // Thick, billowy 3D-lit volumetric tire smoke plumes
@@ -54,6 +58,10 @@ namespace F1India.Vehicle
             // Sunlit volumetric Deccan offroad ochre dust clouds
             _dustL = MakeVolumetricSystem("VFX_DustL", new Vector3(-0.92f, 0.26f, -1.78f), WoxsenPalette.DustOchre, 0.85f, 1.40f, 1.0f, 1.5f, 1.8f, _volDustMat, 180);
             _dustR = MakeVolumetricSystem("VFX_DustR", new Vector3( 0.92f, 0.26f, -1.78f), WoxsenPalette.DustOchre, 0.85f, 1.40f, 1.0f, 1.5f, 1.8f, _volDustMat, 180);
+
+            // Wet-asphalt roostertail water spray plumes (active during Monsoon & Wet Dusk!)
+            _sprayL = MakeVolumetricSystem("VFX_SprayL", new Vector3(-0.92f, 0.28f, -1.85f), WoxsenPalette.FresnelSkyRim, 0.72f, 1.28f, 0.55f, 0.95f, 2.4f, _volSprayMat, 180);
+            _sprayR = MakeVolumetricSystem("VFX_SprayR", new Vector3( 0.92f, 0.28f, -1.85f), WoxsenPalette.FresnelSkyRim, 0.72f, 1.28f, 0.55f, 0.95f, 2.4f, _volSprayMat, 180);
 
             _sparks     = MakeSoftSystem("VFX_Sparks",   new Vector3(0.00f, 0.16f, -1.95f), WoxsenPalette.SparkGold, 0.13f, 0.30f, 3.8f);
             _drsTrail   = MakeSoftSystem("VFX_DrsFlame", new Vector3(0.00f, 0.40f, -2.22f), WoxsenPalette.DrsFlame,  0.26f, 0.18f, 1.2f);
@@ -146,6 +154,16 @@ namespace F1India.Vehicle
 
             SetEmission(_dustL, emitDust ? 52f : 0f);
             SetEmission(_dustR, emitDust ? 52f : 0f);
+
+            // Roostertail wet water spray plumes on damp/monsoon asphalt
+            if (_atmo == null) _atmo = FindAnyObjectByType<F1India.Rendering.WoxsenAtmosphereController>();
+            float wet = _atmo != null ? _atmo.CurrentWetness : 0f;
+            float sprayRate = (onAsphalt && wet > 0.25f && _car.SpeedKmh > 35f)
+                ? Mathf.Lerp(18f, 72f, Mathf.Clamp01(_car.SpeedKmh / 160f) * wet)
+                : 0f;
+            SetEmission(_sprayL, sprayRate);
+            SetEmission(_sprayR, sprayRate);
+
             SetEmission(_drsTrail, (_car.IsDrsActive || _car.DriftBoostTimer > 0f) ? 48f : 0f);
 
             // Live rubber skid ribbons on asphalt during drifts & heavy braking

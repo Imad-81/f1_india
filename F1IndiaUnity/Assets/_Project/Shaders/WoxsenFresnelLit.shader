@@ -24,6 +24,7 @@ Shader "Woxsen/FresnelLit"
         [Header(Night Window Glow)]
         _NightGlowColor("Night Window Glow Color", Color) = (1.0, 0.88, 0.65, 1.0)
         _NightGlow("Night Window Glow", Range(0.0, 4.0)) = 0.0
+        _InteriorDepth("3D Interior Depth", Range(0.0, 1.0)) = 0.65
     }
 
     SubShader
@@ -52,9 +53,14 @@ Shader "Woxsen/FresnelLit"
 
             #pragma multi_compile_instancing
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile_fragment _ _LIGHT_COOKIES
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
+            #pragma multi_compile_fragment _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
 
             #pragma shader_feature_local _NORMALMAP
@@ -78,7 +84,61 @@ Shader "Woxsen/FresnelLit"
                 half   _FresnelStrength;
                 half4  _NightGlowColor;
                 half   _NightGlow;
+                half   _InteriorDepth;
             CBUFFER_END
+
+            // Global wetness broadcast by WoxsenAtmosphereController
+            float _WoxsenWetness;
+
+            float GlassHash21(float2 p)
+            {
+                p = frac(p * float2(127.1, 311.7));
+                p += dot(p, p + 41.3);
+                return frac(p.x * p.y);
+            }
+
+            // Single-pass analytic ray-box 3D interior parallax mapping for skyscraper & campus glass
+            half3 ComputeInteriorRoom(float3 posWS, float3 normalWS, float3 viewDirWS, float nightGlow, half3 glowTint, out half roomLitMask)
+            {
+                float3 roomSize = float3(4.2, 3.6, 4.2);
+                float3 cellId = floor(posWS / roomSize);
+                float3 localPos = frac(posWS / roomSize) - 0.5;
+                // Choose dominant horizontal facade axis to avoid stretching on angled walls
+                bool faceX = abs(normalWS.x) >= abs(normalWS.z);
+                float2 uv = faceX ? (localPos.zy + 0.5) : (localPos.xy + 0.5);
+                // Invert normal-facing ray into room box
+                float3 rayDir = -viewDirWS;
+                float2 rd = faceX ? float2(rayDir.z, rayDir.y) : float2(rayDir.x, rayDir.y);
+                float depthAxis = faceX ? rayDir.x : rayDir.z;
+                float invDepth = 1.0 / max(abs(depthAxis), 0.18);
+
+                float tBack = 0.85 * invDepth;
+                float tSideX = ((rd.x >= 0.0 ? 1.0 : 0.0) - uv.x) / (rd.x + (rd.x >= 0.0 ? 1e-4 : -1e-4));
+                float tSideY = ((rd.y >= 0.0 ? 1.0 : 0.0) - uv.y) / (rd.y + (rd.y >= 0.0 ? 1e-4 : -1e-4));
+                float tMin = min(tBack, min(max(tSideX, 0.0), max(tSideY, 0.0)));
+                float2 hitUV = saturate(uv + rd * tMin);
+
+                float rnd = GlassHash21(cellId.xy + cellId.z * 7.13);
+                float rnd2 = GlassHash21(cellId.zx * 1.7 + cellId.y * 13.7);
+                float litProb = lerp(0.32, 0.58, saturate(nightGlow));
+                roomLitMask = step(1.0 - litProb, rnd);
+
+                // Mullion window frame strips
+                float mullion = step(0.06, uv.x) * step(uv.x, 0.94) * step(0.10, uv.y) * step(uv.y, 0.90);
+                // Ceiling recessed light bar + soft wall depth shading
+                float ceilLight = step(0.86, hitUV.y) * smoothstep(0.12, 0.35, hitUV.x) * smoothstep(0.88, 0.65, hitUV.x);
+                float isCeiling = step(0.92, hitUV.y);
+                float isFloor = step(hitUV.y, 0.12);
+                float wallShade = lerp(0.26, 0.62, hitUV.y) * lerp(0.75, 1.0, smoothstep(0.0, 0.25, abs(hitUV.x - 0.5) < 0.48 ? 0.5 : 0.1));
+
+                half3 coolOffice = half3(0.66, 0.84, 1.0);
+                half3 warmOffice = glowTint;
+                half3 roomTint = lerp(warmOffice, coolOffice, step(0.68, rnd2));
+
+                half3 litCol = roomTint * (wallShade * 0.55 + ceilLight * 1.55 + isCeiling * 0.42 + isFloor * 0.16);
+                half3 darkCol = half3(0.04, 0.06, 0.09) * lerp(0.7, 1.25, hitUV.y);
+                return lerp(darkCol, litCol, roomLitMask) * mullion;
+            }
 
             TEXTURE2D(_BaseMap);            SAMPLER(sampler_BaseMap);
             TEXTURE2D(_BumpMap);            SAMPLER(sampler_BumpMap);
@@ -142,6 +202,7 @@ Shader "Woxsen/FresnelLit"
 
                 half4 baseSample = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
                 half3 albedo = baseSample.rgb * _BaseColor.rgb;
+                half wet = saturate(_WoxsenWetness);
 
                 half3 normalTS = half3(0.0, 0.0, 1.0);
                 #if defined(_NORMALMAP)
@@ -157,6 +218,14 @@ Shader "Woxsen/FresnelLit"
                     smoothness = mg.a * _Smoothness;
                 #endif
 
+                // Subtle rain wetness darkening on upward faces & wet clearcoat gloss across buildings/car
+                if (wet > 0.01)
+                {
+                    half upMask = saturate(input.normalWS.y * 0.5 + 0.5);
+                    albedo *= lerp(1.0, 0.78, wet * upMask);
+                    smoothness = lerp(smoothness, min(0.94, smoothness + 0.28), wet * 0.75);
+                }
+
                 half occlusion = 1.0;
                 #if defined(_OCCLUSIONMAP)
                     half occSample = SAMPLE_TEXTURE2D(_OcclusionMap, sampler_OcclusionMap, input.uv).g;
@@ -171,22 +240,24 @@ Shader "Woxsen/FresnelLit"
                 surfaceData.normalTS = normalTS;
                 surfaceData.occlusion = occlusion;
                 surfaceData.emission = half3(0.0, 0.0, 0.0);
-                // Procedural lit architectural window grid for Sunset & Night across campus & Hyderabad skyscrapers
-                if (_NightGlow > 0.001)
+
+                // Single-pass 3D Parallax Interior Mapping for Hyderabad skyscrapers & campus glazing
+                float wallMask = saturate(1.0 - abs(input.normalWS.y) * 1.4);
+                bool isGlazing = (metallic > 0.35 && _Smoothness > 0.70);
+                if ((_NightGlow > 0.001 || isGlazing) && _InteriorDepth > 0.01 && wallMask > 0.2)
                 {
-                    float fy = frac(input.positionWS.y * 0.28);
-                    float floorBand = step(0.24, fy) * step(fy, 0.78);
-                    float2 colCell = floor(input.positionWS.xz * 0.25);
-                    float colGrid = step(0.18, frac((input.positionWS.x + input.positionWS.z) * 0.25));
-                    float floorIdx = floor(input.positionWS.y * 0.28);
-                    float rnd = frac(sin(dot(colCell + float2(floorIdx * 13.7, floorIdx * 7.3), float2(127.1, 311.7))) * 43758.5453);
-                    float wallMask = saturate(1.0 - abs(input.normalWS.y) * 1.4);
-                    float litMask = step(0.45, rnd) * floorBand * colGrid * wallMask;
-                    surfaceData.emission = litMask * _NightGlow * _NightGlowColor.rgb * (0.65 + 0.35 * rnd);
+                    half3 viewDirWS = GetWorldSpaceNormalizeViewDir(input.positionWS);
+                    half roomLit;
+                    half3 roomCol = ComputeInteriorRoom(input.positionWS, input.normalWS, viewDirWS, _NightGlow, _NightGlowColor.rgb, roomLit);
+                    // Subtle visible 3D room depth in daytime glass; rich glowing offices at Sunset/Night/Monsoon!
+                    half dayDepth = isGlazing ? (0.18 * _InteriorDepth * wallMask) : 0.0;
+                    surfaceData.albedo = lerp(surfaceData.albedo, surfaceData.albedo * 0.65 + roomCol * 0.45, dayDepth);
+                    if (_NightGlow > 0.001)
+                        surfaceData.emission = roomCol * (_NightGlow * wallMask * _InteriorDepth * 1.25);
                 }
                 surfaceData.alpha = 1.0;
-                surfaceData.clearCoatMask = 0.0;
-                surfaceData.clearCoatSmoothness = 0.0;
+                surfaceData.clearCoatMask = wet * 0.35;
+                surfaceData.clearCoatSmoothness = 0.90;
 
                 InputData inputData = (InputData)0;
                 inputData.positionWS = input.positionWS;
@@ -222,7 +293,7 @@ Shader "Woxsen/FresnelLit"
 
                 half4 color = UniversalFragmentPBR(
                     inputData, surfaceData,
-                    false, true, false, false, true, false, true);
+                    false, true, false, true, true, false, true);
 
                 // Directional sky/sun-weighted Fresnel Rim Light
                 half4 shadowMask = CalculateShadowMask(inputData);

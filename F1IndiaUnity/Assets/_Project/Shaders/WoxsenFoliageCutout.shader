@@ -58,14 +58,39 @@ Shader "Woxsen/FoliageCutout"
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
         TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
 
+        // Global monsoon wind & F1 aerodynamic car wake uniforms
+        float4 _WoxsenWindParams; // x=gustMult (1..3.2), y=dirX, z=dirZ, w=rainDamp
+        float4 _F1CarWake;        // xyz=carPosWS, w=speedMs
+
         float3 ApplyFoliageWind(float3 positionOS, float2 uv)
         {
             float3 posWS = TransformObjectToWorld(positionOS);
-            float phase = _Time.y * _WindSpeed + posWS.x * 0.31 + posWS.z * 0.27;
+            float gustMult = max(1.0, _WoxsenWindParams.x);
+            float phase = _Time.y * (_WindSpeed * lerp(1.0, 1.85, saturate((gustMult - 1.0) * 0.5))) + posWS.x * 0.31 + posWS.z * 0.27;
             float swayMask = saturate(uv.y * 0.95 + 0.12);
             float gust = sin(phase) * 0.65 + sin(phase * 2.13 + posWS.y * 0.4) * 0.35;
-            positionOS.x += gust * _WindStrength * swayMask;
-            positionOS.z += cos(phase * 0.87 + posWS.x * 0.19) * _WindStrength * 0.65 * swayMask;
+            float amp = _WindStrength * gustMult * swayMask;
+            float2 windDir = float2(_WoxsenWindParams.y, _WoxsenWindParams.z);
+            if (dot(windDir, windDir) < 0.01) windDir = float2(0.8, 0.6);
+
+            positionOS.x += (gust * amp) + windDir.x * amp * 0.22 * (gustMult - 1.0);
+            positionOS.z += (cos(phase * 0.87 + posWS.x * 0.19) * amp * 0.65) + windDir.y * amp * 0.22 * (gustMult - 1.0);
+
+            // Aerodynamic pressure-wave wake bend when F1 car blasts past foliage!
+            if (_F1CarWake.w > 8.0)
+            {
+                float3 toLeaf = posWS - _F1CarWake.xyz;
+                float d2 = dot(toLeaf.xz, toLeaf.xz);
+                if (d2 < 49.0 && abs(toLeaf.y) < 5.5)
+                {
+                    float dist = sqrt(max(d2, 0.001));
+                    float falloff = saturate(1.0 - dist / 7.0);
+                    float spdFactor = saturate(_F1CarWake.w / 35.0);
+                    float2 pushXZ = (toLeaf.xz / dist) * (falloff * spdFactor * 0.55 * swayMask);
+                    positionOS.x += pushXZ.x;
+                    positionOS.z += pushXZ.y;
+                }
+            }
             return positionOS;
         }
         ENDHLSL

@@ -149,6 +149,8 @@ namespace F1India.Track
         private Material[] _sharedMats;
         private Transform _chunkParent;
         private Transform _poolParent;
+        private GameObject _coneProto;
+        private GameObject _crateProto;
 
         private static readonly string[] DistrictNames =
         {
@@ -168,8 +170,62 @@ namespace F1India.Track
 
             for (int i = 0; i < 8; i++) _chunkPools[i] = new Stack<GameObject>();
             _sharedMats = new[] { AsphaltMat, RoadLineMat, SidewalkMat, SidewalkMat, KerbRedMat, KerbWhiteMat, WireMat != null ? WireMat : AsphaltMat };
+            BuildDestructiblePrototypes();
             BuildMacroBlueprints();
             BuildAllArchetypeTemplates();
+        }
+
+        private void BuildDestructiblePrototypes()
+        {
+            Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Material MakeMat(string n, Color c)
+            {
+                var m = new Material(sh) { name = n, enableInstancing = true };
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.35f);
+                return m;
+            }
+            var mOrange = MakeMat("Mat_Destr_Cone", F1India.Core.WoxsenPalette.FlagSaffron);
+            var mWhite = MakeMat("Mat_Destr_Band", F1India.Core.WoxsenPalette.GoalWhite);
+            var mWood = MakeMat("Mat_Destr_Crate", F1India.Core.WoxsenPalette.DeccanEarth);
+
+            _coneProto = new GameObject("Proto_TrafficCone");
+            _coneProto.transform.SetParent(_poolParent, false);
+            var bc1 = _coneProto.AddComponent<BoxCollider>();
+            bc1.center = new Vector3(0f, 0.36f, 0f); bc1.size = new Vector3(0.46f, 0.72f, 0.46f);
+            var dp1 = _coneProto.AddComponent<F1India.Hazards.DestructibleProp>();
+            dp1.PropKind = "TrafficCone";
+            var bBase = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(bBase.GetComponent<Collider>());
+            bBase.transform.SetParent(_coneProto.transform, false);
+            bBase.transform.localPosition = new Vector3(0f, 0.05f, 0f);
+            bBase.transform.localScale = new Vector3(0.46f, 0.10f, 0.46f);
+            bBase.GetComponent<MeshRenderer>().sharedMaterial = mOrange;
+            var bBody = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            Destroy(bBody.GetComponent<Collider>());
+            bBody.transform.SetParent(_coneProto.transform, false);
+            bBody.transform.localPosition = new Vector3(0f, 0.38f, 0f);
+            bBody.transform.localScale = new Vector3(0.24f, 0.30f, 0.24f);
+            bBody.GetComponent<MeshRenderer>().sharedMaterial = mOrange;
+            var bBand = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            Destroy(bBand.GetComponent<Collider>());
+            bBand.transform.SetParent(_coneProto.transform, false);
+            bBand.transform.localPosition = new Vector3(0f, 0.44f, 0f);
+            bBand.transform.localScale = new Vector3(0.26f, 0.07f, 0.26f);
+            bBand.GetComponent<MeshRenderer>().sharedMaterial = mWhite;
+
+            _crateProto = new GameObject("Proto_ChaiCrate");
+            _crateProto.transform.SetParent(_poolParent, false);
+            var bc2 = _crateProto.AddComponent<BoxCollider>();
+            bc2.center = new Vector3(0f, 0.42f, 0f); bc2.size = new Vector3(0.84f, 0.84f, 0.84f);
+            var dp2 = _crateProto.AddComponent<F1India.Hazards.DestructibleProp>();
+            dp2.PropKind = "ChaiCrate";
+            var bCrate = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(bCrate.GetComponent<Collider>());
+            bCrate.transform.SetParent(_crateProto.transform, false);
+            bCrate.transform.localPosition = new Vector3(0f, 0.42f, 0f);
+            bCrate.transform.localScale = new Vector3(0.84f, 0.84f, 0.84f);
+            bCrate.GetComponent<MeshRenderer>().sharedMaterial = mWood;
         }
 
         private void Start()
@@ -519,6 +575,8 @@ namespace F1India.Track
             {
                 var item = st.Items[i];
                 if (item.Instance == null) continue;
+                var dp = item.Instance.GetComponent<F1India.Hazards.DestructibleProp>();
+                if (dp != null) dp.ResetProp();
                 if (IsBuildingKey(item.PrefabKey)) ActiveBuildingCount--;
                 item.Instance.transform.SetParent(_poolParent, false);
                 if (!_pools.TryGetValue(item.PrefabKey, out var stack))
@@ -539,7 +597,8 @@ namespace F1India.Track
         {
             if (key == null || key == StreetLampPrefab || key == BoostArchPrefab ||
                 key == RoundaboutMonumentPrefab || key == BougainvilleaPrefab ||
-                key == PowerPolePrefab || key == TrafficSignalPrefab || key == ShopStallPrefab) return false;
+                key == PowerPolePrefab || key == TrafficSignalPrefab || key == ShopStallPrefab ||
+                key == _coneProto || key == _crateProto) return false;
             if (StreetTreePrefabs != null)
                 for (int i = 0; i < StreetTreePrefabs.Length; i++)
                     if (StreetTreePrefabs[i] == key) return false;
@@ -772,6 +831,35 @@ namespace F1India.Track
                     inst.transform.localScale = Vector3.one * (sp.Scale > 0.01f ? sp.Scale : 1f);
                     items.Add(new PooledItem { PrefabKey = ShopStallPrefab, Instance = inst });
                 }
+            }
+
+            // Spawn destructible roadside Traffic Cones & Chai Crates on active road tiles
+            if (_coneProto != null && _crateProto != null && arch != (int)TileArchetype.DenseBlock && arch != (int)TileArchetype.Flyover)
+            {
+                float edge = RoadWidth * 0.5f + 1.15f;
+                Vector3[] coneSpots =
+                {
+                    new Vector3(-18f, 0.14f,  edge),
+                    new Vector3(-15f, 0.14f,  edge),
+                    new Vector3( 16f, 0.14f, -edge),
+                };
+                for (int ci = 0; ci < coneSpots.Length; ci++)
+                {
+                    var cone = AcquirePrefab(_coneProto, root);
+                    cone.name = $"Destr_Cone_{coord.x}_{coord.y}_{ci}";
+                    cone.transform.localPosition = coneSpots[ci];
+                    cone.transform.localRotation = Quaternion.identity;
+                    cone.transform.localScale = Vector3.one;
+                    cone.GetComponent<F1India.Hazards.DestructibleProp>()?.RebaseHere();
+                    items.Add(new PooledItem { PrefabKey = _coneProto, Instance = cone });
+                }
+                var crate = AcquirePrefab(_crateProto, root);
+                crate.name = $"Destr_Crate_{coord.x}_{coord.y}";
+                crate.transform.localPosition = new Vector3(20f, 0.18f, edge + 1.9f);
+                crate.transform.localRotation = Quaternion.Euler(0f, (coord.x * 29 + coord.y * 17) % 360, 0f);
+                crate.transform.localScale = Vector3.one;
+                crate.GetComponent<F1India.Hazards.DestructibleProp>()?.RebaseHere();
+                items.Add(new PooledItem { PrefabKey = _crateProto, Instance = crate });
             }
         }
 

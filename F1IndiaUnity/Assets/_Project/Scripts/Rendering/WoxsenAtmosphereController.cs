@@ -12,7 +12,9 @@ namespace F1India.Rendering
     {
         Afternoon = 0,
         GoldenHour = 1,
-        Night = 2
+        Night = 2,
+        MonsoonStorm = 3,
+        PostRainSunset = 4
     }
 
     /// <summary>
@@ -28,6 +30,12 @@ namespace F1India.Rendering
     public class WoxsenAtmosphereController : MonoBehaviour
     {
         private static readonly int CloudOffsetId = Shader.PropertyToID("_WoxsenCloudOffset");
+        private static readonly int WetnessId = Shader.PropertyToID("_WoxsenWetness");
+        private static readonly int RainIntensityId = Shader.PropertyToID("_WoxsenRainIntensity");
+        private static readonly int WindParamsId = Shader.PropertyToID("_WoxsenWindParams");
+        private static readonly int F1CarWakeId = Shader.PropertyToID("_F1CarWake");
+        private static readonly int StormFactorId = Shader.PropertyToID("_StormFactor");
+        private static readonly int LightningFlashId = Shader.PropertyToID("_LightningFlash");
         private static readonly int NightGlowId = Shader.PropertyToID("_NightGlow");
         private static readonly int NightGlowColorId = Shader.PropertyToID("_NightGlowColor");
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
@@ -36,9 +44,16 @@ namespace F1India.Rendering
         public string ActivePresetName => ActivePreset switch
         {
             TimeOfDayPreset.GoldenHour => "SUNSET",
-            TimeOfDayPreset.Night => "NIGHT",
+            TimeOfDayPreset.Night => "NEON NIGHT",
+            TimeOfDayPreset.MonsoonStorm => "MONSOON",
+            TimeOfDayPreset.PostRainSunset => "WET DUSK",
             _ => "DAY"
         };
+
+        public float CurrentWetness { get; private set; }
+        public float CurrentRain { get; private set; }
+        public float CurrentWindGust { get; private set; } = 1.0f;
+        public bool LiveClockEnabled;
 
         [Header("Scene References")]
         public Light SunLight;
@@ -63,15 +78,24 @@ namespace F1India.Rendering
         private UniversalAdditionalLightData _sunData;
         private Light[] _lampPool;
         private ParticleSystem _dustMotes;
+        private ParticleSystem _rainPs;
         private Material _motesMat;
+        private Material _rainMat;
+        private ColorAdjustments _colorAdj;
+        private float _basePostExposure = 0.04f;
+        private float _targetExposureBoost;
+        private float _lightningFlash;
+        private float _nextLightningTime = 4f;
+        private float _clockTimer;
+        private F1CarController _carCtrl;
         private Vector2 _cookieOffset;
         private Vector3 _lastFollowProbePos = new Vector3(99999f, 0f, 99999f);
         private float _lastLampRefresh;
         private bool _appliedInitial;
         private readonly List<Vector3> _hydLampCache = new();
         private readonly List<Vector3> _hydNeonCache = new();
-        private const int WarmLampCount = 10;
-        private const int NeonAccentCount = 4;
+        private const int WarmLampCount = 12;
+        private const int NeonAccentCount = 8;
         private const int TotalLampPool = WarmLampCount + NeonAccentCount;
         private static readonly Color[] NeonAccentColors =
         {
@@ -95,7 +119,11 @@ namespace F1India.Rendering
             {
                 if (Headlights == null || Headlights.Length == 0)
                     DiscoverCarHeadlights();
+                var vol = FindAnyObjectByType<Volume>();
+                if (vol != null && vol.sharedProfile != null && vol.sharedProfile.TryGet(out _colorAdj))
+                    _basePostExposure = _colorAdj.postExposure.value;
                 EnsureDustMotes();
+                EnsureRainSystem();
                 ApplyPreset(ActivePreset, emitToast: false);
                 _appliedInitial = true;
             }
@@ -123,6 +151,7 @@ namespace F1India.Rendering
             if (!_appliedInitial)
             {
                 EnsureDustMotes();
+                EnsureRainSystem();
                 ApplyPreset(ActivePreset, emitToast: false);
                 _appliedInitial = true;
             }
@@ -130,12 +159,68 @@ namespace F1India.Rendering
             var kb = Keyboard.current;
             if (kb != null && kb.tKey.wasPressedThisFrame)
                 CyclePreset();
+            if (kb != null && kb.kKey.wasPressedThisFrame)
+            {
+                LiveClockEnabled = !LiveClockEnabled;
+                if (_carCtrl == null) _carCtrl = FindAnyObjectByType<F1CarController>();
+                _carCtrl?.TriggerToast(LiveClockEnabled ? "DYNAMIC WEATHER CYCLE ON" : "DYNAMIC WEATHER CYCLE OFF", "CLOCK");
+            }
+
+            if (LiveClockEnabled)
+            {
+                _clockTimer += Time.deltaTime;
+                if (_clockTimer >= 28f)
+                {
+                    _clockTimer = 0f;
+                    CyclePreset();
+                }
+            }
 
             Vector3 focus = GetActiveFocusPosition();
 
-            // Keep lightweight atmospheric motes centered around the active car/camera
+            // Broadcast live global weather & F1 aerodynamic car wake uniforms
+            if (_carCtrl == null) _carCtrl = FindAnyObjectByType<F1CarController>();
+            float carSpeed = _carCtrl != null ? _carCtrl.SpeedMs : 0f;
+            Shader.SetGlobalFloat(WetnessId, CurrentWetness);
+            Shader.SetGlobalFloat(RainIntensityId, CurrentRain);
+            Shader.SetGlobalVector(WindParamsId, new Vector4(CurrentWindGust, 0.8f, 0.6f, CurrentWetness));
+            Shader.SetGlobalVector(F1CarWakeId, new Vector4(focus.x, focus.y, focus.z, carSpeed));
+
+            // Keep lightweight atmospheric motes & GPU rain streaks centered around the active car/camera
             if (_dustMotes != null)
                 _dustMotes.transform.position = focus + Vector3.up * 4.5f;
+            if (_rainPs != null)
+                _rainPs.transform.position = focus + Vector3.up * 16f;
+
+            // Occasional distant sheet-lightning flashes during Monsoon Storm
+            if (ActivePreset == TimeOfDayPreset.MonsoonStorm)
+            {
+                if (Time.unscaledTime >= _nextLightningTime)
+                {
+                    _lightningFlash = Random.Range(0.75f, 1.0f);
+                    _nextLightningTime = Time.unscaledTime + Random.Range(3.2f, 7.5f);
+                }
+                _lightningFlash = Mathf.MoveTowards(_lightningFlash, 0f, Time.deltaTime * 2.8f);
+                Material sky = SkyboxMaterial != null ? SkyboxMaterial : RenderSettings.skybox;
+                if (sky != null && sky.HasProperty(LightningFlashId))
+                    sky.SetFloat(LightningFlashId, _lightningFlash);
+            }
+            else if (_lightningFlash > 0.001f)
+            {
+                _lightningFlash = 0f;
+                Material sky = SkyboxMaterial != null ? SkyboxMaterial : RenderSettings.skybox;
+                if (sky != null && sky.HasProperty(LightningFlashId))
+                    sky.SetFloat(LightningFlashId, 0f);
+            }
+
+            // Lightweight Eye-Adaptation / Auto-Exposure under flyovers & porticos
+            if (_colorAdj != null)
+            {
+                bool underCover = Physics.Raycast(focus + Vector3.up * 1.3f, Vector3.up, 22f, ~0, QueryTriggerInteraction.Ignore);
+                _targetExposureBoost = underCover ? 0.30f : 0f;
+                float targetExp = _basePostExposure + _targetExposureBoost;
+                _colorAdj.postExposure.Override(Mathf.Lerp(_colorAdj.postExposure.value, targetExp, Time.deltaTime * 2.5f));
+            }
 
             // Lazy-update dynamic ReflectionProbe outside Woxsen campus (NH-65 & Hyderabad City)
             if (DynamicFollowProbe != null && (focus.x > 360f || Mathf.Abs(focus.z) > 900f))
@@ -148,7 +233,10 @@ namespace F1India.Rendering
                 }
             }
 
-            if (ActivePreset == TimeOfDayPreset.Night && Time.unscaledTime - _lastLampRefresh > 0.25f)
+            bool useLocalLights = ActivePreset == TimeOfDayPreset.Night
+                               || ActivePreset == TimeOfDayPreset.MonsoonStorm
+                               || ActivePreset == TimeOfDayPreset.PostRainSunset;
+            if (useLocalLights && Time.unscaledTime - _lastLampRefresh > 0.25f)
             {
                 _lastLampRefresh = Time.unscaledTime;
                 UpdateNearestStreetLampLights(focus);
@@ -157,7 +245,7 @@ namespace F1India.Rendering
 
         public void CyclePreset()
         {
-            var next = (TimeOfDayPreset)(((int)ActivePreset + 1) % 3);
+            var next = (TimeOfDayPreset)(((int)ActivePreset + 1) % 5);
             ApplyPreset(next, emitToast: true);
         }
 
@@ -171,11 +259,16 @@ namespace F1India.Rendering
             float glassGlow = 0f;
             float resGlow = 0f;
             float neonGlow = 0.75f;
+            float stormFactor = 0f;
+            bool poolLights = false;
             Color moteColor = WoxsenPalette.SunKey;
 
             switch (preset)
             {
                 case TimeOfDayPreset.Afternoon:
+                    CurrentWetness = 0.0f;
+                    CurrentRain = 0.0f;
+                    CurrentWindGust = 1.0f;
                     SetSun(new Vector3(36f, 132f, 0f), WoxsenPalette.SunKey, 1.45f, 0.78f);
                     SetSky(WoxsenPalette.SkyTop, WoxsenPalette.SkyHorizon, WoxsenPalette.DeccanEarth,
                            WoxsenPalette.SunKey, WoxsenPalette.GoalWhite, WoxsenPalette.CloudShadowBlue,
@@ -192,12 +285,14 @@ namespace F1India.Rendering
                     headlightsOn = false;
                     glassGlow = 0.0f;
                     resGlow = 0.0f;
-                    neonGlow = 0.75f;
+                    neonGlow = 0.85f;
                     moteColor = new Color(WoxsenPalette.SunKey.r, WoxsenPalette.SunKey.g, WoxsenPalette.SunKey.b, 0.28f);
-                    SetLampPoolActive(false);
                     break;
 
                 case TimeOfDayPreset.GoldenHour:
+                    CurrentWetness = 0.12f;
+                    CurrentRain = 0.0f;
+                    CurrentWindGust = 1.15f;
                     SetSun(new Vector3(12f, 118f, 0f), WoxsenPalette.SunsetSunKey, 1.65f, 0.84f);
                     SetSky(WoxsenPalette.SunsetSkyTop, WoxsenPalette.SunsetHorizon, WoxsenPalette.DeccanEarth,
                            WoxsenPalette.SunsetSunKey, WoxsenPalette.SunsetFogScatter, WoxsenPalette.CloudShadowBlue,
@@ -215,12 +310,14 @@ namespace F1India.Rendering
                     headlightsOn = true;
                     glassGlow = 0.45f;
                     resGlow = 0.18f;
-                    neonGlow = 2.2f;
+                    neonGlow = 2.4f;
                     moteColor = new Color(WoxsenPalette.SunsetFogScatter.r, WoxsenPalette.SunsetFogScatter.g, WoxsenPalette.SunsetFogScatter.b, 0.36f);
-                    SetLampPoolActive(false);
                     break;
 
                 case TimeOfDayPreset.Night:
+                    CurrentWetness = 0.30f;
+                    CurrentRain = 0.0f;
+                    CurrentWindGust = 1.05f;
                     SetSun(new Vector3(28f, 300f, 0f), WoxsenPalette.NightMoonKey, 0.30f, 0.65f);
                     SetSky(WoxsenPalette.NightSkyTop, WoxsenPalette.NightHorizon, WoxsenPalette.NightSkyTop,
                            WoxsenPalette.NightMoonKey, WoxsenPalette.NightHorizon, WoxsenPalette.NightSkyTop,
@@ -232,17 +329,91 @@ namespace F1India.Rendering
                     RenderSettings.ambientGroundColor = WoxsenPalette.ContactShadowDark;
                     RenderSettings.fogColor = WoxsenPalette.NightHorizon;
                     RenderSettings.fogDensity = 0.00007f;
-                    SetLampEmission(5.5f);
+                    SetLampEmission(5.8f);
                     if (SunFlare != null) SunFlare.intensity = 0.05f;
                     headlightsOn = true;
-                    glassGlow = 0.95f;
-                    resGlow = 0.38f;
-                    neonGlow = 2.2f;
+                    glassGlow = 1.15f;
+                    resGlow = 0.42f;
+                    neonGlow = 2.8f;
                     moteColor = new Color(WoxsenPalette.NightMoonKey.r, WoxsenPalette.NightMoonKey.g, WoxsenPalette.NightMoonKey.b, 0.22f);
-                    SetLampPoolActive(true);
-                    UpdateNearestStreetLampLights(GetActiveFocusPosition());
+                    poolLights = true;
+                    break;
+
+                case TimeOfDayPreset.MonsoonStorm:
+                    CurrentWetness = 1.0f;
+                    CurrentRain = 1.0f;
+                    CurrentWindGust = 2.65f;
+                    stormFactor = 1.0f;
+                    SetSun(new Vector3(44f, 145f, 0f), WoxsenPalette.NightMoonKey, 0.55f, 0.38f);
+                    SetSky(WoxsenPalette.SteelCharcoal, WoxsenPalette.ShadowAmbient, WoxsenPalette.ContactShadowDark,
+                           WoxsenPalette.NightMoonKey, WoxsenPalette.CloudShadowBlue, WoxsenPalette.ContactShadowDark,
+                           cloudCov: 0.92f, night: 0.45f, exposure: 0.96f, sunHalo: 0.15f);
+                    SetVolFog(WoxsenPalette.ShadowAmbient, WoxsenPalette.NightMoonKey,
+                              density: 0.0024f, scatterInt: 0.38f, ambientInt: 0.55f, aniso: 0.55f, farHaze: 0.00085f, skyScatter: 0.20f);
+                    RenderSettings.ambientSkyColor = WoxsenPalette.SteelCharcoal;
+                    RenderSettings.ambientEquatorColor = WoxsenPalette.ShadowAmbient;
+                    RenderSettings.ambientGroundColor = WoxsenPalette.ContactShadowDark;
+                    RenderSettings.fogColor = WoxsenPalette.ShadowAmbient;
+                    RenderSettings.fogDensity = 0.00008f;
+                    SetLampEmission(4.8f);
+                    if (SunFlare != null) SunFlare.intensity = 0.02f;
+                    headlightsOn = true;
+                    glassGlow = 0.85f;
+                    resGlow = 0.32f;
+                    neonGlow = 3.0f;
+                    moteColor = new Color(WoxsenPalette.FresnelSkyRim.r, WoxsenPalette.FresnelSkyRim.g, WoxsenPalette.FresnelSkyRim.b, 0.14f);
+                    poolLights = true;
+                    _nextLightningTime = Time.unscaledTime + 1.8f;
+                    break;
+
+                case TimeOfDayPreset.PostRainSunset:
+                    CurrentWetness = 0.92f;
+                    CurrentRain = 0.0f;
+                    CurrentWindGust = 1.35f;
+                    stormFactor = 0.28f;
+                    SetSun(new Vector3(9f, 114f, 0f), WoxsenPalette.SunsetSunKey, 1.80f, 0.82f);
+                    SetSky(WoxsenPalette.SunsetSkyTop, WoxsenPalette.SunsetHorizon, WoxsenPalette.SteelCharcoal,
+                           WoxsenPalette.SunsetSunKey, WoxsenPalette.SssPetalTint, WoxsenPalette.SunsetSkyTop,
+                           cloudCov: 0.62f, night: 0.22f, exposure: 1.06f, sunHalo: 0.98f);
+                    SetVolFog(Color.Lerp(WoxsenPalette.SunsetSkyTop, WoxsenPalette.SunsetHorizon, 0.48f),
+                              WoxsenPalette.SunsetFogScatter,
+                              density: 0.0018f, scatterInt: 1.30f, ambientInt: 0.56f, aniso: 0.80f, farHaze: 0.00064f, skyScatter: 0.34f);
+                    RenderSettings.ambientSkyColor = WoxsenPalette.SunsetSkyTop;
+                    RenderSettings.ambientEquatorColor = WoxsenPalette.SunsetHorizon;
+                    RenderSettings.ambientGroundColor = WoxsenPalette.SteelCharcoal;
+                    RenderSettings.fogColor = WoxsenPalette.SunsetHorizon;
+                    RenderSettings.fogDensity = 0.00006f;
+                    SetLampEmission(4.2f);
+                    if (SunFlare != null) SunFlare.intensity = 0.62f;
+                    headlightsOn = true;
+                    glassGlow = 0.92f;
+                    resGlow = 0.36f;
+                    neonGlow = 3.2f;
+                    moteColor = new Color(WoxsenPalette.SunsetFogScatter.r, WoxsenPalette.SunsetFogScatter.g, WoxsenPalette.SunsetFogScatter.b, 0.32f);
+                    poolLights = true;
                     break;
             }
+
+            Material activeSky = SkyboxMaterial != null ? SkyboxMaterial : RenderSettings.skybox;
+            if (activeSky != null && activeSky.HasProperty(StormFactorId))
+                activeSky.SetFloat(StormFactorId, stormFactor);
+
+            Shader.SetGlobalFloat(WetnessId, CurrentWetness);
+            Shader.SetGlobalFloat(RainIntensityId, CurrentRain);
+            Shader.SetGlobalVector(WindParamsId, new Vector4(CurrentWindGust, 0.8f, 0.6f, CurrentWetness));
+
+            if (_rainPs != null)
+            {
+                var em = _rainPs.emission;
+                em.rateOverTime = CurrentRain > 0.05f ? Mathf.Lerp(0f, 520f, CurrentRain) : 0f;
+                if (CurrentRain > 0.05f && !_rainPs.isPlaying) _rainPs.Play();
+                else if (CurrentRain <= 0.05f && _rainPs.isPlaying)
+                    _rainPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+
+            SetLampPoolActive(poolLights);
+            if (poolLights)
+                UpdateNearestStreetLampLights(GetActiveFocusPosition());
 
             ApplyNightWindowGlow(glassGlow, resGlow);
             ApplyNeonGlow(neonGlow);
@@ -250,6 +421,12 @@ namespace F1India.Rendering
             {
                 var main = _dustMotes.main;
                 main.startColor = moteColor;
+            }
+
+            if (emitToast && Application.isPlaying)
+            {
+                if (_carCtrl == null) _carCtrl = FindAnyObjectByType<F1CarController>();
+                _carCtrl?.TriggerToast($"WEATHER: {ActivePresetName}", "ATMOSPHERE");
             }
 
             // Toggle F1 headlights via VFX controller when present
@@ -467,6 +644,75 @@ namespace F1India.Rendering
             pr.shadowCastingMode = ShadowCastingMode.Off;
         }
 
+        private void EnsureRainSystem()
+        {
+            if (_rainPs != null) return;
+            var existing = transform.Find("__MonsoonRain");
+            if (existing != null)
+            {
+                _rainPs = existing.GetComponent<ParticleSystem>();
+                if (_rainPs != null) return;
+            }
+
+            const int w = 4, h = 24;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            Color c = WoxsenPalette.FresnelSkyRim;
+            for (int y = 0; y < h; y++)
+            {
+                float ay = Mathf.Sin((y / (float)(h - 1)) * Mathf.PI);
+                for (int x = 0; x < w; x++)
+                {
+                    float ax = 1f - Mathf.Abs((x - (w - 1) * 0.5f) / ((w - 1) * 0.5f));
+                    tex.SetPixel(x, y, new Color(c.r, c.g, c.b, ay * ax * 0.72f));
+                }
+            }
+            tex.Apply();
+
+            Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Particles/Standard Unlit");
+            _rainMat = new Material(sh) { name = "Woxsen_MonsoonRain" };
+            _rainMat.mainTexture = tex;
+            if (_rainMat.HasProperty("_BaseMap")) _rainMat.SetTexture("_BaseMap", tex);
+            if (_rainMat.HasProperty("_Surface")) _rainMat.SetFloat("_Surface", 1f);
+            if (_rainMat.HasProperty("_SrcBlend")) _rainMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            if (_rainMat.HasProperty("_DstBlend")) _rainMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            if (_rainMat.HasProperty("_ZWrite")) _rainMat.SetInt("_ZWrite", 0);
+            _rainMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            _rainMat.renderQueue = 3015;
+
+            var go = new GameObject("__MonsoonRain") { hideFlags = HideFlags.DontSave };
+            go.transform.SetParent(transform, false);
+            _rainPs = go.AddComponent<ParticleSystem>();
+            var main = _rainPs.main;
+            main.startColor = new Color(WoxsenPalette.FresnelSkyRim.r, WoxsenPalette.FresnelSkyRim.g, WoxsenPalette.FresnelSkyRim.b, 0.58f);
+            main.startSize = 0.08f;
+            main.startLifetime = 0.85f;
+            main.startSpeed = 0f;
+            main.maxParticles = 900;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.playOnAwake = false;
+
+            var em = _rainPs.emission;
+            em.rateOverTime = 0f;
+
+            var shape = _rainPs.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(46f, 2f, 46f);
+
+            // Strictly Constant float mode to avoid Unity particle curve-mode mismatch warnings
+            var vel = _rainPs.velocityOverLifetime;
+            vel.enabled = true;
+            vel.x = 2.2f;
+            vel.y = -28f;
+            vel.z = 1.4f;
+
+            var pr = go.GetComponent<ParticleSystemRenderer>();
+            pr.renderMode = ParticleSystemRenderMode.Stretch;
+            pr.velocityScale = 0.045f;
+            pr.lengthScale = 1.8f;
+            pr.sharedMaterial = _rainMat;
+            pr.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
         private void EnsureLampPool()
         {
             if (_lampPool != null && _lampPool.Length == TotalLampPool && _lampPool[0] != null) return;
@@ -559,7 +805,9 @@ namespace F1India.Rendering
                     if (bestIdx[k] >= 0)
                     {
                         _lampPool[k].transform.position = candidates[bestIdx[k]] + Vector3.up * 5.6f;
-                        _lampPool[k].enabled = ActivePreset == TimeOfDayPreset.Night;
+                        _lampPool[k].enabled = ActivePreset == TimeOfDayPreset.Night
+                                            || ActivePreset == TimeOfDayPreset.MonsoonStorm
+                                            || ActivePreset == TimeOfDayPreset.PostRainSunset;
                     }
                     else
                     {
@@ -568,7 +816,10 @@ namespace F1India.Rendering
                 }
             }
 
-            // Drive 4 colored neon accent PointLights onto the nearest neon signs / billboards at Night
+            // Drive 8 colored neon accent PointLights onto the nearest neon signs / billboards at Night/Storm/Wet Dusk
+            bool neonOn = ActivePreset == TimeOfDayPreset.Night
+                       || ActivePreset == TimeOfDayPreset.MonsoonStorm
+                       || ActivePreset == TimeOfDayPreset.PostRainSunset;
             float[] bestNeonD = new float[NeonAccentCount];
             int[] bestNeonI = new int[NeonAccentCount];
             for (int k = 0; k < NeonAccentCount; k++) { bestNeonD[k] = float.MaxValue; bestNeonI[k] = -1; }
@@ -589,7 +840,7 @@ namespace F1India.Rendering
             for (int k = 0; k < NeonAccentCount; k++)
             {
                 var pt = _lampPool[WarmLampCount + k];
-                if (bestNeonI[k] >= 0 && ActivePreset == TimeOfDayPreset.Night)
+                if (bestNeonI[k] >= 0 && neonOn)
                 {
                     pt.transform.position = _hydNeonCache[bestNeonI[k]] + Vector3.up * 2.0f;
                     pt.enabled = true;
