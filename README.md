@@ -1,57 +1,90 @@
-# F1 India Meme Game
+# F1 India
 
-A low-poly F1 meme racing game set on Indian roads and a mapped-out university campus, built with **Unity 6 (URP)** targeting **WebGL**, with **Blender** for low-poly assets.
+An F1 arcade/meme racing game set across **Hyderabad City**, **NH-65 Expressway**, and the **Woxsen University Campus**, built with **Unity 6 (URP)** targeting **WebGL2**, with **Blender** Python-generated 3D assets and automated **GitHub Actions → Vercel** deployment.
 
-## Folder Structure
+## Key Features
+
+- **Connected Open World:** Race between Hyderabad's Financial District, Grand Roundabout, and HITEC City, blast down the NH-65 Expressway, and explore the mapped-out Woxsen University Campus with seamless sector streaming.
+- **Indian Traffic & Hazards:** Dynamic buses, scooters, trucks, and other crashable traffic vehicles with collision physics, VFX, audio, destructible props, speed breakers, boost gates, crowd & heat systems, and in-world challenges.
+- **Custom Shaders & Atmosphere:** URP shaders for procedural cloud sky, volumetric fog & smoke, PBR roads, terrain detail, planar water caustics, headlight beams, cutout foliage, Fresnel/subsurface lighting, and a cycleable weather/time-of-day controller.
+- **Audio & HUD:** Synthesized F1 engine audio, world audio, live telemetry HUD, minimap, and pause menu with quality presets.
+- **WebGL2 Deployment:** One-click WebGL release optimization (`Tools > F1 Hyderabad > Apply WebGL Release Settings`) with Brotli compression and automated CI/CD builds deployed to Vercel via GitHub Actions.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| `W` / `A` / `S` / `D` or Arrow Keys | Drive / Steer / Brake / Reverse |
+| `Space` | Handbrake / Drift |
+| `Shift` | DRS / Boost |
+| `H` | Horn |
+| `L` | Toggle Headlights |
+| `C` | Cycle Camera |
+| `R` | Reset Car on Track |
+| `T` | Cycle Weather / Time-of-Day Preset |
+| `K` | Toggle Dynamic Weather Cycle |
+| `Esc` / `M` | Pause Menu |
+| `1` | Warp to Hyderabad · Financial District |
+| `2` | Warp to Hyderabad · Grand Roundabout |
+| `3` | Warp to Hyderabad · HITEC City |
+| `4` | Warp to NH-65 Expressway |
+| `5` | Warp to Woxsen University Campus |
+
+## Project Structure
 
 ```text
-f1_game/
+f1_india/
+├── .github/workflows/
+│   └── deploy-vercel.yml      # GitHub Actions WebGL build & Vercel deploy
+├── blender/                   # Source .blend files & generator scripts (outside Unity Assets/)
+│   ├── campus/                # Woxsen campus kit, upgrades & realistic foliage scripts/.blend
+│   ├── cars/                  # F1 car generator script & .blend
+│   ├── hyderabad/             # Hyderabad towers, props & Indian city texture generators
+│   ├── fetch_and_build_textures.py
+│   └── fetch_and_build_building_textures.py
 ├── F1IndiaUnity/              # Unity 6 (6000.7.1f1) URP project (WebGL target)
-│   └── Assets/_Project/
-│       ├── Art/
-│       │   ├── Models/        # Exported .fbx / .glb assets from Blender
-│       │   ├── Materials/
-│       │   └── Textures/
-│       ├── Audio/
-│       ├── Prefabs/
-│       ├── Scenes/
-│       ├── Scripts/
-│       │   ├── Core/
-│       │   ├── Hazards/
-│       │   ├── Track/
-│       │   ├── UI/
-│       │   └── Vehicle/
-│       └── Settings/
-├── blender/                   # Source .blend files (kept outside Unity Assets/)
-│   ├── cars/
-│   ├── props/
-│   └── campus/
-└── builds/
-    └── webgl/                 # WebGL build output
+│   ├── AgentScripts/          # Editor automation scripts (campus build, car setup, verification)
+│   └── Assets/
+│       ├── Editor/
+│       │   └── WebOptimizer.cs
+│       └── _Project/
+│           ├── Art/           # Models, Materials, Textures, GeneratedMeshes/Textures
+│           ├── Editor/        # WoxsenBoxUvPostprocessor.cs
+│           ├── Prefabs/       # F1 car & Hyderabad prefabs
+│           ├── Scenes/        # WoxsenCampus.unity
+│           ├── Scripts/
+│           │   ├── Core/      # WoxsenPalette
+│           │   ├── Hazards/   # Traffic, crashable vehicles, destructible props, crowd, heat
+│           │   ├── Rendering/ # Atmosphere, quality manager, planar reflection, flag flutter
+│           │   ├── Track/     # City generator, boost gates, challenges, sector streaming
+│           │   ├── UI/        # Telemetry HUD, minimap HUD, pause menu
+│           │   └── Vehicle/   # Car controller, camera rig, audio synth, VFX, world audio
+│           ├── Settings/      # Volume profile, physics material, sun flare
+│           └── Shaders/       # Custom URP shaders (sky, fog, smoke, road PBR, water, foliage)
+├── vercel.json                # Brotli/gzip Content-Encoding & MIME headers for WebGL assets
+└── README.md
 ```
 
 ## Blender → Unity Asset Workflow
 
-1. Keep source `.blend` files inside `blender/cars`, `blender/props`, or `blender/campus` (outside `F1IndiaUnity/Assets/` to avoid flaky auto-imports).
-2. Use **Metric** units in Blender where `1m = 1 Unity unit`, and apply scale/rotation (`Ctrl+A`) before exporting.
-3. Export finished low-poly meshes as **`.fbx`** or **`.glb`** into `F1IndiaUnity/Assets/_Project/Art/Models/`.
+1. Keep source `.blend` files and Python generator scripts inside `blender/` (outside `F1IndiaUnity/Assets/` to avoid unwanted auto-imports).
+2. Use **Metric** units in Blender (`1m = 1 Unity unit`) and apply scale/rotation (`Ctrl+A`) before exporting.
+3. Export finished meshes as `.fbx` or `.glb` into `F1IndiaUnity/Assets/_Project/Art/Models/`.
 
-## Unity CLI & MCP Commands
+## Development & WebGL Deployment
 
-Unity CLI (`~/.unity/bin/unity`) and the `com.unity.pipeline` package are configured so you (and Antigravity via Unity MCP) can inspect and drive the running Editor:
+### Local Unity Project
 
-```bash
-# Open the project targeting WebGL and wait until the Editor is ready
-unity open /Users/imadmac/projects/f1_game/F1IndiaUnity --build-target WebGL --until-ready
+- **Unity Version:** `6000.7.1f1` (URP, WebGL build target).
+- Open `F1IndiaUnity/` in Unity Hub and load `Assets/_Project/Scenes/WoxsenCampus.unity`.
+- Before building for WebGL manually, run **Tools → F1 Hyderabad → Apply WebGL Release Settings** ([`WebOptimizer`](F1IndiaUnity/Assets/Editor/WebOptimizer.cs)) to enable Brotli compression, code stripping, and explicit-only exceptions.
 
-# Check live Editor status
-unity status
+### Automated CI/CD (GitHub Actions → Vercel)
 
-# List available Editor commands exposed by Pipeline
-unity command --project-path /Users/imadmac/projects/f1_game/F1IndiaUnity
-```
+Pushes to `main` (or manual `workflow_dispatch` runs) trigger [`.github/workflows/deploy-vercel.yml`](.github/workflows/deploy-vercel.yml), which:
 
-## Notes
+1. Caches `F1IndiaUnity/Library` and builds the WebGL player using `game-ci/unity-builder@v4`.
+2. Copies [`vercel.json`](vercel.json) into `builds/WebGL/F1India/` to configure `Content-Encoding` (`br`/`gz`) and MIME headers for `.wasm`, `.js`, and `.data` files.
+3. Deploys the build to production on Vercel.
 
-- **Target platform:** WebGL (keep draw calls, textures, and poly counts lean for smooth browser performance).
-- **MCP config:** Unity MCP is configured in `~/.gemini/config/mcp_config.json` alongside `blender-mcp` and `forma`.
+Required repository secrets: `UNITY_LICENSE`, `UNITY_EMAIL`, `UNITY_PASSWORD`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and `VERCEL_TOKEN`.
