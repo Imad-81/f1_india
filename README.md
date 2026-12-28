@@ -62,6 +62,7 @@ f1_india/
 │           ├── Settings/      # Volume profile, physics material, sun flare
 │           └── Shaders/       # Custom URP shaders (sky, fog, smoke, road PBR, water, foliage)
 ├── vercel.json                # Brotli/gzip Content-Encoding & MIME headers for WebGL assets
+├── LICENSE                    # CC BY-NC-ND 4.0 license & copyright notice
 └── README.md
 ```
 
@@ -88,3 +89,13 @@ Pushes to `main` (or manual `workflow_dispatch` runs) trigger [`.github/workflow
 3. Deploys the build to production on Vercel.
 
 Required repository secrets: `UNITY_LICENSE`, `UNITY_EMAIL`, `UNITY_PASSWORD`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and `VERCEL_TOKEN`.
+
+## License
+
+Copyright (c) 2026 **Shaik Imaduddin ([Imad-81](https://github.com/Imad-81))**. All rights reserved except as expressly granted below.
+
+This project (code, assets, models, shaders, and documentation) is licensed under the **[Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0)](https://creativecommons.org/licenses/by-nc-nd/4.0/)** license. See [LICENSE](LICENSE) for the full terms.
+
+- **You may** view, play, and share the unmodified project with proper attribution to Shaik Imaduddin (`Imad-81`).
+- **You may not** use it for commercial purposes or distribute modified/derivative versions without prior written permission from the copyright holder.
+
